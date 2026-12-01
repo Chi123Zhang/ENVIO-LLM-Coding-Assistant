@@ -65,9 +65,10 @@ def render_search(project):
 
 def render():
     from .workflow_ui import navigation, project_header, render_review, update_input, retained_inputs
-    st.title('ORCCA Research Workspace')
-    st.caption('Workflow release: 2026-12-02 · H1d and H5 sequencing from original sources')
-    st.caption('Start with a research question, check the available data, retrieve evidence and review the current findings. H3 is the default planning route.')
+    st.title('H3 Study Workspace')
+    st.caption('Workflow release: 2026-12-02 · Independent sequencing workspace')
+    st.caption('Prepare the H3 mediation analysis and review its original sources.')
+    st.page_link('pages/05_H1d_H5_Sequencing.py', label='Open H1d / H5 sequencing')
     navigation()
     st.sidebar.page_link('pages/01_ORCCA_Research_Audit.py',label='Current data review')
     st.sidebar.page_link('pages/02_ORCCA_Research_Findings.py',label='Current findings')
@@ -102,18 +103,12 @@ def render():
         )
     if st.button('Clear current study project',key='study_clear'):
         st.session_state.pop('h3_model_report', None)
-        for key in ('sequencing_result', 'sequencing_evidence', 'sequencing_evidence_memory'):
-            st.session_state.pop(key, None)
-        st.session_state['sequencing_epoch'] = st.session_state.get('sequencing_epoch', 0) + 1
         from .h3_sources_ui import clear_sources
         clear_sources()
         invalidate(st.session_state,'Study project cleared.');st.session_state.pop('workflow_input_files',None)
         st.session_state['workflow_upload_epoch']=st.session_state.get('workflow_upload_epoch',0)+1;st.rerun()
-    *tabs, analysis_tab, sequencing_tab = st.tabs(['1 · Project inputs','2 · Data review','3 · Evidence and completion',
-                                   '4 · Findings and review','5 · Export', 'H3 source reconstruction', 'H1d / H5 sequencing'])
-    with sequencing_tab:
-        from .sequencing_ui import render as render_sequencing
-        render_sequencing(private)
+    *tabs, analysis_tab = st.tabs(['1 · Project inputs','2 · Data review','3 · Evidence and completion',
+                                   '4 · Findings and review','5 · Export', 'H3 source reconstruction'])
     with analysis_tab:
         from .h3_report_ui import render as render_h3_analysis
         render_h3_analysis(private)

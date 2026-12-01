@@ -78,7 +78,7 @@ def render_access():
     if platform_private_allowed():
         with st.sidebar.expander('Real research access', expanded=True):
             st.success('Team-private research deployment. Access is controlled by Streamlit Cloud.')
-            st.caption('Upload authorized original files in H3 source reconstruction. '
+            st.caption('Upload authorized original files on the relevant research page. '
                        'Research text is not sent to an external LLM. '
                        'The operator must disable research uploads before making this app public again.')
         return

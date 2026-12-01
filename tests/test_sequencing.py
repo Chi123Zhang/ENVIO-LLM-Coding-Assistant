@@ -87,3 +87,32 @@ def test_private_tab_shows_inputs_and_public_tab_hides_uploads(monkeypatch):
     assert len(private.get('file_uploader')) == 4
     public = AppTest.from_function(page, args=(False,)).run()
     assert not public.get('file_uploader')
+
+
+def test_sequencing_own_page_preserves_results_when_h3_is_cleared(monkeypatch):
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv('ORCCA_DEPLOYMENT_MODE', 'local_private')
+    monkeypatch.setenv('ORCCA_ALLOW_PRIVATE_UPLOADS', '1')
+    main = Path(__file__).resolve().parents[1] / 'app.py'
+    seq_page = 'pages/05_H1d_H5_Sequencing.py'
+    at = AppTest.from_file(str(main), default_timeout=60).run().switch_page(seq_page).run()
+    assert not at.exception
+    assert len(at.get('file_uploader')) == 4
+
+    at.session_state['sequencing_uploads'] = {role: [file] for role, file in fixture_files().items()}
+    at.run().button(key='sequencing_run').click().run()
+    assert not at.exception
+    assert [tab.label for tab in at.tabs] == ['H1d · Deployment', 'H5 · Mortality', 'Meeting evidence']
+    before = at.session_state['sequencing_result'][0]
+
+    at.switch_page('pages/04_ORCCA_Workflow.py').run()
+    assert all('H1d' not in tab.label for tab in at.tabs)
+    assert not any(node.key.startswith('sequencing_') for node in at.get('file_uploader'))
+    at.button(key='study_clear').click().run()
+    at.switch_page(seq_page).run()
+    assert not at.exception
+    assert at.session_state['sequencing_result'][0] == before
+    assert any('Download H1d / H5 source report' in button.label for button in at.get('download_button'))
