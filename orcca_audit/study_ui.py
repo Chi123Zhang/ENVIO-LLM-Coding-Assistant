@@ -66,9 +66,8 @@ def render_search(project):
 def render():
     from .workflow_ui import navigation, project_header, render_review, update_input, retained_inputs
     st.title('H3 Study Workspace')
-    st.caption('Workflow release: 2026-12-02 · Independent sequencing workspace')
+    st.caption('Workflow release: 2026-12-03 · Independent H1d and H5 workspaces')
     st.caption('Prepare the H3 mediation analysis and review its original sources.')
-    st.page_link('pages/05_H1d_H5_Sequencing.py', label='Open H1d / H5 sequencing')
     navigation()
     st.sidebar.page_link('pages/01_ORCCA_Research_Audit.py',label='Current data review')
     st.sidebar.page_link('pages/02_ORCCA_Research_Findings.py',label='Current findings')

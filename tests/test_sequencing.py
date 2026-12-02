@@ -76,43 +76,69 @@ def test_h1d_coverage_distinguishes_missing_month_from_baseline_carry():
         assert z.testzip() is None and 'h1d_slot_source_audit.csv' in z.namelist()
 
 
-def test_private_tab_shows_inputs_and_public_tab_hides_uploads(monkeypatch):
-    from streamlit.testing.v1 import AppTest
-
-    def page(private):
-        from orcca_audit.sequencing_ui import render
-        render(private)
-    private = AppTest.from_function(page, args=(True,)).run()
-    assert private.button(key='sequencing_run').disabled
-    assert len(private.get('file_uploader')) == 4
-    public = AppTest.from_function(page, args=(False,)).run()
-    assert not public.get('file_uploader')
-
-
-def test_sequencing_own_page_preserves_results_when_h3_is_cleared(monkeypatch):
+@pytest.mark.parametrize('page,run_key,count', [
+    ('pages/05_ORCCA_H1d.py', 'h1d_run', 2),
+    ('pages/06_ORCCA_H5.py', 'h5_run', 4),
+])
+def test_independent_pages_keep_the_private_upload_gate(monkeypatch, page, run_key, count):
     from pathlib import Path
 
     from streamlit.testing.v1 import AppTest
 
+    main = Path(__file__).resolve().parents[1] / 'app.py'
+    monkeypatch.setenv('ORCCA_DEPLOYMENT_MODE', 'local_private')
+    monkeypatch.setenv('ORCCA_ALLOW_PRIVATE_UPLOADS', '1')
+    at = AppTest.from_file(str(main), default_timeout=60).run().switch_page(page).run()
+    assert not at.exception
+    assert at.button(key=run_key).disabled
+    assert len(at.get('file_uploader')) == count
+    monkeypatch.delenv('ORCCA_ALLOW_PRIVATE_UPLOADS')
+    at.run()
+    assert not at.get('file_uploader')
+    assert not any(button.key == run_key for button in at.button)
+
+
+def test_workspace_options_and_independent_results(monkeypatch):
+    from pathlib import Path
+
+    from streamlit.testing.v1 import AppTest
+
+    from orcca_audit.workspace_navigation import H1D, H3, H5, MAIN, OPTIONS, PAGES
+
     monkeypatch.setenv('ORCCA_DEPLOYMENT_MODE', 'local_private')
     monkeypatch.setenv('ORCCA_ALLOW_PRIVATE_UPLOADS', '1')
     main = Path(__file__).resolve().parents[1] / 'app.py'
-    seq_page = 'pages/05_H1d_H5_Sequencing.py'
-    at = AppTest.from_file(str(main), default_timeout=60).run().switch_page(seq_page).run()
-    assert not at.exception
-    assert len(at.get('file_uploader')) == 4
-
-    at.session_state['sequencing_uploads'] = {role: [file] for role, file in fixture_files().items()}
-    at.run().button(key='sequencing_run').click().run()
-    assert not at.exception
-    assert [tab.label for tab in at.tabs] == ['H1d · Deployment', 'H5 · Mortality', 'Meeting evidence']
-    before = at.session_state['sequencing_result'][0]
-
-    at.switch_page('pages/04_ORCCA_Workflow.py').run()
+    at = AppTest.from_file(str(main), default_timeout=60).run().switch_page(MAIN).run()
+    selector = at.radio(key='workflow_workspace_widget')
+    assert selector.value == H3
+    assert selector.options == list(OPTIONS)
     assert all('H1d' not in tab.label for tab in at.tabs)
-    assert not any(node.key.startswith('sequencing_') for node in at.get('file_uploader'))
-    at.button(key='study_clear').click().run()
-    at.switch_page(seq_page).run()
+    selector.set_value(H1D).run()
+    assert any(heading.value == 'H1d Strategy Deployment' for heading in at.title)
+
+    files = {role: [file] for role, file in fixture_files().items()}
+    at.session_state['sequencing_uploads'] = files
+    at.switch_page(PAGES[H1D]).run().button(key='h1d_run').click().run()
     assert not at.exception
-    assert at.session_state['sequencing_result'][0] == before
-    assert any('Download H1d / H5 source report' in button.label for button in at.get('download_button'))
+    before = at.session_state['sequencing_h1d_result'][0]
+    at.radio(key='workflow_workspace_widget').set_value(H5).run()
+    assert any(heading.value == 'H5 Mortality Outcomes' for heading in at.title)
+    assert at.button(key='h5_run').disabled
+    assert sum(caption.value.startswith('Retained:') for caption in at.caption) == 2
+
+    annual = pd.DataFrame([{'County': f'Demo {i} County, NY', 'County Code': f'99{i:03d}',
+                            'Year Code': year, 'Deaths': 20 + i + year - 2020, 'Population': 50000}
+                           for i in (1, 2) for year in (2020, 2021, 2022)])
+    at.session_state['sequencing_uploads'] = {
+        **files, 'annual': [('annual.csv', annual.to_csv(index=False).encode())],
+    }
+    at.switch_page(PAGES[H5]).run().button(key='h5_run').click().run()
+    assert not at.exception
+    assert at.session_state['sequencing_h5_result'][1][0]['annual']['counties'] == 2
+    assert at.session_state['sequencing_h1d_result'][0] == before
+
+    at.switch_page(MAIN).run().button(key='study_clear').click().run()
+    at.switch_page(PAGES[H1D]).run()
+    assert not at.exception
+    assert at.session_state['sequencing_h1d_result'][0] == before
+    assert any(button.label == 'Download H1d source report' for button in at.get('download_button'))

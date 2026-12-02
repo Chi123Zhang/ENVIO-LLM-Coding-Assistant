@@ -255,21 +255,12 @@ def _render_legacy():
         else:st.info('Generate findings in tab 4 before exporting the project report.')
 
 
-def _change_workspace():
-    st.session_state['workflow_workspace']=st.session_state['workflow_workspace_widget']
-    st.session_state.pop('workflow_input_files',None)
-    st.session_state['workflow_upload_epoch']=st.session_state.get('workflow_upload_epoch',0)+1
-    invalidate(st.session_state,'Workspace changed. Load inputs for this study; earlier findings are not current.')
-
-
 def render():
     from .research_access import render_access
+    from .workspace_navigation import H3, select_workspace
+
     render_access()
-    options=['H3 study preparation','Legacy data audit']
-    saved=st.session_state.get('workflow_workspace',options[0])
-    choice=st.radio('Workspace',options,index=options.index(saved),key='workflow_workspace_widget',on_change=_change_workspace)
-    st.session_state['workflow_workspace']=choice
-    if choice==options[0]:
+    if select_workspace() == H3:
         from .study_ui import render as study_render
         study_render()
     else:

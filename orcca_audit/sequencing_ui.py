@@ -31,9 +31,12 @@ FILES = (
 
 def _forget_upload(role):
     st.session_state.get('sequencing_uploads', {}).pop(role, None)
-    st.session_state.pop('sequencing_evidence', None)
+    if role in {'tracker', 'dictionary', 'meetings'}:
+        st.session_state.pop('sequencing_evidence', None)
+    if role in {'tracker', 'dictionary'}:
+        st.session_state.pop('sequencing_h1d_result', None)
     if role != 'meetings':
-        st.session_state.pop('sequencing_result', None)
+        st.session_state.pop('sequencing_h5_result', None)
 
 
 def _remember_upload(role, key, multiple):
@@ -58,7 +61,8 @@ def _upload(role, label, types, *, multiple=False):
 
 
 def _clear():
-    for key in ('sequencing_result', 'sequencing_uploads', 'sequencing_evidence', 'sequencing_evidence_memory'):
+    for key in ('sequencing_h1d_result', 'sequencing_h5_result', 'sequencing_uploads',
+                'sequencing_evidence', 'sequencing_evidence_memory'):
         st.session_state.pop(key, None)
     st.session_state['sequencing_epoch'] = st.session_state.get('sequencing_epoch', 0) + 1
 
@@ -111,61 +115,68 @@ def _render_evidence(counties, run_key):
                                    'sequencing_evidence.csv', 'text/csv')
 
 
-def render(private):
-    st.title('H1d and H5 Sequencing')
-    st.caption('OEND strategy timing across study counties')
-    st.write('H1d examines strategy deployment. H5 examines subsequent changes in death rates.')
+def render(private, *, hypothesis):
+    deployment = hypothesis == 'h1d'
+    label = 'H1d' if deployment else 'H5'
+    st.title('H1d Strategy Deployment' if deployment else 'H5 Mortality Outcomes')
+    st.write('Compare early OEND rollout and time to peak deployment across counties.' if deployment
+             else 'Compare changes in county death rates before and after approval by early-start group.')
     if not private:
-        st.info('Original-data sequencing is available in the private research workspace.')
+        st.info('Original-data analysis is available in the private research workspace.')
         return
+    st.caption('Tracker and dictionary uploads can be reused between H1d and H5 in this browser session.')
 
-    stored = st.session_state.get('sequencing_result')
+    state_key = f'sequencing_{hypothesis}_result'
+    stored = st.session_state.get(state_key)
     files = {}
     with st.expander('Original study files', expanded=stored is None):
-        tracker_column, cdc_column = st.columns(2)
-        with tracker_column:
-            st.markdown('**Tracker and dictionary** · Required for both analyses')
-            for role, label, types in FILES[:2]:
-                if uploaded := _upload(role, label, types):
-                    files[role] = uploaded[0]
-        with cdc_column:
-            st.markdown('**CDC mortality exports** · Add for H5')
-            for role, label, types in FILES[2:]:
-                if uploaded := _upload(role, label, types):
-                    files[role] = uploaded[0]
-        if 'monthly' in files and 'annual' not in files:
-            st.info('Add the annual CDC table for the monthly population offset and count constraints.')
+        tracker_column, second_column = st.columns(2)
+        if deployment:
+            for column, (role, name, types) in zip((tracker_column, second_column), FILES[:2]):
+                with column:
+                    if uploaded := _upload(role, name, types):
+                        files[role] = uploaded[0]
+        else:
+            with tracker_column:
+                st.markdown('**Tracker and dictionary**')
+                for role, name, types in FILES[:2]:
+                    if uploaded := _upload(role, name, types):
+                        files[role] = uploaded[0]
+            with second_column:
+                st.markdown('**CDC mortality exports**')
+                for role, name, types in FILES[2:]:
+                    if uploaded := _upload(role, name, types):
+                        files[role] = uploaded[0]
+            st.caption('The annual table supports the annual comparison. Add the monthly table for the monthly model.')
     fingerprint = tuple((role, name, sha256(raw).hexdigest()) for role, (name, raw) in files.items())
     if stored and stored[0] != fingerprint:
-        st.session_state.pop('sequencing_result', None)
+        st.session_state.pop(state_key, None)
         stored = None
+    required = {'tracker', 'dictionary'} if deployment else {'tracker', 'dictionary', 'annual'}
     run, reset = st.columns([3, 2])
-    if run.button('Run H1d / H5 from original sources', type='primary', key='sequencing_run',
-                  disabled=not {'tracker', 'dictionary'} <= files.keys()):
-        st.session_state.pop('sequencing_result', None)
+    if run.button(f'Run {label} from original sources', type='primary', key=f'{hypothesis}_run',
+                  disabled=not required <= files.keys()):
+        st.session_state.pop(state_key, None)
         stored = None
         try:
-            with st.spinner('Rebuilding strategy timelines and fitting supplied mortality records…'):
-                stored = fingerprint, analyse(files)
-                st.session_state['sequencing_result'] = stored
+            with st.spinner(f'Running {label}…'):
+                st.session_state[state_key] = fingerprint, analyse(files)
                 st.rerun()
         except (ValueError, KeyError, ArithmeticError) as error:
             st.error(str(error))
-    if files:
-        reset.button('Clear sequencing session', on_click=_clear)
+    if st.session_state.get('sequencing_uploads'):
+        reset.button('Clear H1d and H5 session', on_click=_clear)
     if not stored:
         return
+
     meta, tables = stored[1]
-    county = tables['h1d_counties']
-    st.download_button('Download H1d / H5 source report', bundle(meta, tables),
-                       'orcca_h1d_h5_sequencing.zip', 'application/zip')
-    h1d, h5, evidence = st.tabs(['H1d · Deployment', 'H5 · Mortality', 'Meeting evidence'])
-    with h1d:
+    st.download_button(f'Download {label} source report', bundle(meta, tables),
+                       f'orcca_{hypothesis}_sequencing.zip', 'application/zip')
+    if deployment:
         _render_h1d(meta, tables)
-    with h5:
+        _render_evidence(tables['h1d_counties'].county.tolist(), fingerprint)
+    else:
         _render_h5(meta, tables)
-    with evidence:
-        _render_evidence(county.county.tolist(), fingerprint)
 
 
 def _render_h1d(meta, tables):
