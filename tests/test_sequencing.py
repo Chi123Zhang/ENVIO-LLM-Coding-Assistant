@@ -142,3 +142,42 @@ def test_workspace_options_and_independent_results(monkeypatch):
     assert not at.exception
     assert at.session_state['sequencing_h1d_result'][0] == before
     assert any(button.label == 'Download H1d source report' for button in at.get('download_button'))
+    assert at.radio(key='h1d_evidence_method').value == 'Compare both methods'
+    assert at.button(key='h1d_find_evidence').disabled
+
+
+def test_h1d_evidence_keeps_shared_scope_and_reuses_only_unchanged_parses(monkeypatch):
+    from orcca_audit import sequencing_evidence as evidence
+
+    files = [('Cayuga_2021-05-01.pdf', b'old'), ('Lewis_2021-05-01.pdf', b'other')]
+    counties = ['Cayuga', 'Lewis']
+    parsed, searches = [], []
+
+    def parse(name, raw, counties):
+        parsed.append((name, raw))
+        county = name.split('_')[0]
+        return [dict(county=county, month='2021-05', chunk_id=raw.decode(), source_file=name)]
+
+    def search(query, docs, cache, *, backend):
+        searches.append((backend, [doc['chunk_id'] for doc in docs]))
+        key = backend, query, tuple(doc['chunk_id'] for doc in docs)
+        reused = key in cache
+        cache[key] = True
+        return dict(citations=docs, memory_reused=reused)
+
+    monkeypatch.setattr(evidence, 'parse_pdf', parse)
+    monkeypatch.setattr(evidence, 'cached_search', search)
+    parse_memory, search_memory = {}, {}
+
+    def run(files):
+        return evidence.search_meetings(files, counties, 'Cayuga', '2021-05', 'naloxone',
+                                        evidence.METHODS, parse_memory, search_memory)
+
+    first, repeat = run(files), run(files)
+    changed = run([(files[0][0], b'updated'), files[1]])
+    assert first['in_scope_files'] == 1
+    assert first['reused_parses'] == 0 and repeat['reused_parses'] == 2 and changed['reused_parses'] == 1
+    assert all(search['memory_reused'] for search in repeat['results'].values())
+    assert not any(search['memory_reused'] for search in changed['results'].values())
+    assert parsed == [*files, (files[0][0], b'updated')]
+    assert searches == [(method, [doc]) for doc in ('old', 'old', 'updated') for method in evidence.METHODS]

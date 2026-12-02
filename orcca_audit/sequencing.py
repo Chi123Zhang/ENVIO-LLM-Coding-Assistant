@@ -6,6 +6,7 @@ from io import BytesIO
 from itertools import permutations
 from zipfile import ZIP_DEFLATED, ZipFile
 import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -16,7 +17,7 @@ from .adapters import event_month
 from .engine import AuditError, require
 from .exports import safe_csv
 from .h3_no_change import update_definitions
-from .h3_sources import code, date_pair, tracker_measurements
+from .h3_sources import CHOICES, code, date_pair, tracker_measurements
 from .io import read_table, read_workbook
 from .sequencing_h5 import fit_monthly, load_annual, monthly_panel
 
@@ -64,6 +65,12 @@ def h1d(tracker, dictionary):
     dd = read_table(dictionary[1], dictionary[0], sheet='ORCCAT_DD')
     versions = set(raw.hcs_orc2version.astype(str))
     definitions = dd.set_index(['Version', 'Variable / Field Name'])['Field Label'].to_dict()
+    sequencing_choices = {
+        (str(row['Version']), row['Variable / Field Name']): {
+            key: label.strip() for key, label in re.findall(r'(?:^|\|)\s*(\d+)\s*,\s*([^|]+)', str(row[CHOICES]))
+        }
+        for row in dd.loc[dd['Variable / Field Name'].str.fullmatch(PREFIX + r'[cd]?_\d+', na=False)].to_dict('records')
+    }
     if any('fast-track' not in str(definitions.get((version, PREFIX+'b_1'), '')).lower() for version in versions):
         raise AuditError('Version-specific definitions for the OEND early-start field could not be established.')
     update_definitions(dd, versions, dictionary[0])
@@ -88,9 +95,20 @@ def h1d(tracker, dictionary):
         for slot, strategy, fields in _slot_records(row):
             approval, start = (date_pair(row, fields[name]) or None for name in ('j', 'o'))
             early = code(row.get(fields['b']))
+            version = str(row['hcs_orc2version'])
+            sector_field, venue_field = f'{PREFIX}c_{slot}', f'{PREFIX}d_{slot}'
+            strategy_label = sequencing_choices.get((version, fields['']), {}).get(strategy, '')
+            sector = sequencing_choices.get((version, sector_field), {}).get(code(row.get(sector_field)), '')
+            venue = sequencing_choices.get((version, venue_field), {}).get(code(row.get(venue_field)), '')
+            other_venue = row.get(f'{PREFIX}e_{slot}')
+            if venue.casefold() == 'other' and isinstance(other_venue, str) and other_venue.strip():
+                venue = other_venue.strip()
+            description = row.get(f'{PREFIX}n_{slot}')
             dates_agree = None if approval is None or start is None or start == approval or early not in {'0', '1'} else (
                 (start < approval) == (early == '1'))
             slots[county][slot].append(dict(county=county, month=month, slot=slot, strategy_code=strategy,
+                strategy_label=strategy_label, sector=sector, venue=venue,
+                strategy_description=description if isinstance(description, str) else '',
                 tracker_row=line, early_code=early, approval_month=approval, implementation_month=start,
                 date_comparison_agrees=dates_agree, early_cell=f"{headings[fields['b']]}{line}" if fields['b'] in headings else '',
                 approval_field=fields['j'], implementation_field=fields['o']))

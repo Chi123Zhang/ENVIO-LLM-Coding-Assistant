@@ -1,15 +1,16 @@
 """Private source reconstruction for OEND sequencing."""
 
 from hashlib import sha256
+import json
 
 import pandas as pd
 import streamlit as st
 
 from .engine import AuditError
 from .exports import safe_csv
-from .h3_attendance_evidence import parse_pdf
-from .h3_evidence_memory import cached_search
+from .h3_evidence_memory import MAX_BYTES, MAX_FILES, fingerprint as evidence_fingerprint
 from .sequencing import analyse, bundle
+from .sequencing_evidence import DEFAULT_QUERY, METHODS, case_query, date_cases, search_meetings
 
 
 def _correlation(result):
@@ -43,7 +44,7 @@ def _remember_upload(role, key, multiple):
     _forget_upload(role)
     uploaded = st.session_state.get(key)
     files = uploaded if multiple else [uploaded] if uploaded is not None else []
-    if multiple and (len(files) > 20 or sum(f.size for f in files) > 100 * 1024 * 1024):
+    if multiple and (len(files) > MAX_FILES or sum(f.size for f in files) > MAX_BYTES):
         return
     if files:
         st.session_state.setdefault('sequencing_uploads', {})[role] = [(f.name, f.getvalue()) for f in files]
@@ -62,57 +63,88 @@ def _upload(role, label, types, *, multiple=False):
 
 def _clear():
     for key in ('sequencing_h1d_result', 'sequencing_h5_result', 'sequencing_uploads',
-                'sequencing_evidence', 'sequencing_evidence_memory'):
+                'sequencing_evidence', 'sequencing_evidence_memory', 'sequencing_parse_memory'):
         st.session_state.pop(key, None)
     st.session_state['sequencing_epoch'] = st.session_state.get('sequencing_epoch', 0) + 1
 
 
-def _render_evidence(counties, run_key):
-    with st.expander('Find meeting evidence for strategy dates'):
-        st.caption('Search meeting PDFs by county and optional month. Review the cited passage before reconciling dates.')
-        matches = _upload('meetings', 'Sequencing meeting PDFs', ['pdf'], multiple=True)
-        previous = st.session_state.get('sequencing_evidence')
-        saved_scope = previous[0] if previous and previous[0][0] == run_key else None
-        saved_county = saved_scope[1] if saved_scope and saved_scope[1] in counties else counties[0]
-        county = st.selectbox('Evidence county', counties, index=counties.index(saved_county), key='sequencing_county')
-        month = st.text_input('Meeting month filter (YYYY-MM, optional)', value=saved_scope[2] if saved_scope else '',
-                              key='sequencing_evidence_month')
-        search_text = st.text_input('Evidence query', value=saved_scope[3] if saved_scope else
-                                    'naloxone distribution strategy launched began stopped discontinued',
-                                    key='sequencing_query')
-        key = (run_key, county, month, search_text, tuple((n, sha256(b).hexdigest()) for n, b in matches))
-        if previous and previous[0] != key:
-            previous = None
+def _render_evidence(counties, audit, run_key):
+    cases = date_cases(audit)
+    flagged = sum(case['flagged_reports'] for case in cases.values())
+    with st.expander('AI tools · Verify strategy dates in meeting records', expanded=True):
+        st.write(f'{len(cases)} strategies to review across {flagged} Tracker reports. '
+                 'Compare the 09b fast-track flag with reported implementation and approval months.')
+        st.caption('Compare the top five original passages from each method using the same county, query, and meeting files. '
+                   'Review the organization, activity, and dates in context before proposing a correction.')
+        files = _upload('meetings', 'H1d meeting PDFs', ['pdf'], multiple=True)
+        st.caption(f'Up to {MAX_FILES} PDFs and {MAX_BYTES // (1024 * 1024)} MB total. Include the county and meeting date in each filename.')
         uploaded = st.session_state.get(f"sequencing_meetings_{st.session_state.get('sequencing_epoch', 0)}", [])
-        if uploaded and (len(uploaded) > 20 or sum(f.size for f in uploaded) > 100 * 1024 * 1024):
-            st.error('Select up to 20 relevant meetings, at most 100 MB total.')
-        if st.button('Retrieve sequencing evidence', disabled=not matches or not search_text.strip()):
+        if len(uploaded) > MAX_FILES or sum(file.size for file in uploaded) > MAX_BYTES:
+            st.error('The meeting upload exceeds the file or size limit.')
+
+        target = st.selectbox('Evidence review case', ['County-wide search', *cases], key='h1d_evidence_case')
+        case = cases.get(target)
+        if case:
+            county = case['county']
+            st.text(case['strategy'] or target)
+            if case['setting']:
+                st.text(case['setting'])
+            if case['description']:
+                st.text(case['description'])
+            st.caption(f"Reported start {', '.join(case['reported_start_months'])} · "
+                       f"Approval {', '.join(case['reported_approval_months'])} · "
+                       f"Tracker rows {', '.join(map(str, case['tracker_rows']))}")
+        else:
+            county = st.selectbox('Evidence county', counties, key='sequencing_county')
+        month = st.text_input('Meeting month (optional, YYYY-MM)', key='sequencing_evidence_month').strip()
+        query_key = 'h1d_evidence_query_' + evidence_fingerprint([run_key, target, county])[:12]
+        query = st.text_area('Evidence query', value=case_query(case) if case else DEFAULT_QUERY,
+                             key=query_key, max_chars=1500).strip()
+        compare = 'Compare both methods'
+        mode = st.radio('Retrieval method', [compare, *METHODS.values()], horizontal=True, key='h1d_evidence_method')
+        backends = tuple(method for method, label in METHODS.items() if mode in (compare, label))
+        key = evidence_fingerprint([run_key, target, county, month, query, backends,
+                                    sorted((name, sha256(raw).hexdigest()) for name, raw in files)])
+        previous = st.session_state.get('sequencing_evidence')
+        result = previous[1] if previous and previous[0] == key else None
+        if st.button('Find meeting evidence', key='h1d_find_evidence', disabled=not files or not query):
             st.session_state.pop('sequencing_evidence', None)
-            previous = None
-            with st.spinner('Finding original passages…'):
-                docs, inventory = {}, []
-                for name, raw in matches:
-                    try:
-                        parsed = parse_pdf(name, raw, counties)
-                        scoped = [doc for doc in parsed if doc['county'] == county and (not month or doc['month'] == month)]
-                        inventory.append(dict(file=name, status='In scope' if scoped else 'No text in scope'))
-                        docs.update((doc['chunk_id'], doc) for doc in scoped)
-                    except Exception as error:
-                        inventory.append(dict(file=name, status='Excluded', reason=str(error)[:160]))
-                result = cached_search(search_text, list(docs.values()),
-                                       st.session_state.setdefault('sequencing_evidence_memory', {}), backend='bm25')
-                previous = key, inventory, result
-                st.session_state['sequencing_evidence'] = previous
-        if previous:
-            _, inventory, result = previous
-            st.dataframe(pd.DataFrame(inventory), hide_index=True)
-            st.write(f"{len(result['citations'])} source passages")
-            for passage in result['citations']:
-                st.write(f"{passage['source_file']} · page {passage['page']} · line {passage['line_start']}")
+            result = None
+            try:
+                with st.spinner('Indexing meetings and finding source passages…'):
+                    result = search_meetings(files, counties, county, month, query, backends,
+                        st.session_state.setdefault('sequencing_parse_memory', {}),
+                        st.session_state.setdefault('sequencing_evidence_memory', {}))
+                    result.update(review_case=case, tracker_sources=[dict(role=role, file=name, sha256=digest)
+                                                                    for role, name, digest in run_key])
+                st.session_state['sequencing_evidence'] = key, result
+            except AuditError as error:
+                st.error(str(error))
+        if result:
+            _render_evidence_results(result)
+
+
+def _render_evidence_results(result):
+    st.caption(f"{result['in_scope_files']} in-scope PDFs · {result['scoped_chunks']} source passages · "
+               f"{result['reused_parses']}/{result['indexed_files']} PDF parses reused · "
+               f"{result['indexing_seconds']:.2f} s for corpus preparation")
+    if not result['in_scope_files']:
+        st.info('No text-bearing PDFs in this county and meeting month. Check the upload and date filter.')
+    for tab, (method, search) in zip(st.tabs([METHODS[method] for method in result['results']]), result['results'].items()):
+        with tab:
+            if search['status'] == 'hybrid_unavailable_no_fallback':
+                st.warning('Hybrid retrieval could not run. The BM25 tab, when selected for this run, shows its own result.')
+            citations = search['citations']
+            memory = 'Results reused from this session' if search.get('memory_reused') else 'New search'
+            st.caption(f"{len(citations)} results · {search['elapsed_seconds']:.3f} s · {memory}")
+            for rank, passage in enumerate(citations, 1):
+                st.text(f"{rank}. {passage['source_file']} · page {passage['page']} · line {passage['line_start']}")
                 st.text(passage['text'])
-            if result['citations']:
-                st.download_button('Download sequencing evidence (CSV)', safe_csv(result['citations']),
-                                   'sequencing_evidence.csv', 'text/csv')
+    inventory = pd.DataFrame(result['inventory'])
+    if inventory.status.eq('Excluded').any():
+        st.dataframe(inventory[inventory.status.eq('Excluded')], hide_index=True)
+    st.download_button('Download H1d evidence and search log (JSON)', json.dumps(result, ensure_ascii=False, indent=2),
+                       'h1d_meeting_evidence.json', 'application/json')
 
 
 def render(private, *, hypothesis):
@@ -174,7 +206,7 @@ def render(private, *, hypothesis):
                        f'orcca_{hypothesis}_sequencing.zip', 'application/zip')
     if deployment:
         _render_h1d(meta, tables)
-        _render_evidence(tables['h1d_counties'].county.tolist(), fingerprint)
+        _render_evidence(tables['h1d_counties'].county.tolist(), tables['h1d_slot_source_audit'], fingerprint)
     else:
         _render_h5(meta, tables)
 
