@@ -35,4 +35,4 @@ def render():
                 save(st.session_state, p)
                 st.success('Question saved. Any changed question creates a new project version and clears prior finding approvals. The underlying data are preserved.')
             except AuditError as exc: st.error(str(exc))
-        st.caption('Results refer to the saved question. Save edits before interpreting them. Run OEND sequencing in the H1d / H5 sequencing tab. Other labels here are planning metadata.')
+        st.caption('Results refer to the saved question. Save edits before interpreting them. Hypothesis labels in this form are planning metadata.')
