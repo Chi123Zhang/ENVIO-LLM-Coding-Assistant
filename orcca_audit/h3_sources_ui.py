@@ -31,6 +31,7 @@ def clear_sources():
     st.session_state.pop('site_retrospective', None)
     st.session_state.pop('h3_source_report', None)
     st.session_state.pop('h3_source_analysis', None)
+    st.session_state.pop('h3_timing_sensitivity', None)
     st.session_state.pop('h3_attendance_evidence', None)
     st.session_state.pop('h3_attendance_comparison', None)
     st.session_state.pop('h3_no_change_comparison', None)
@@ -137,6 +138,7 @@ def render(private):
     if stored and stored[0] != fingerprint:
         st.session_state.pop('h3_source_report', None)
         st.session_state.pop('h3_source_analysis', None)
+        st.session_state.pop('h3_timing_sensitivity', None)
         stored = None
     previous = st.session_state.get('h3_site_estimates')
     if previous and previous[0] != fingerprint:
@@ -255,3 +257,43 @@ def render_analysis(archive, fingerprint):
                    'nonfatal outcomes and causal assumptions still require review.')
         st.download_button('Download H3 statistical report',report,'orcca_h3_statistical_report.zip',
                            'application/zip',key='h3_source_analysis_download')
+        _render_timing_sensitivity(archive, fingerprint)
+
+
+def _render_timing_sensitivity(archive, fingerprint):
+    from .h3_timing import compare_attendance_lags
+    from .ratio_chart import forest
+
+    st.subheader('H3 · Same-sample attendance lag comparison')
+    st.caption('Compare recorded attendance two and three months before the outcome. Within each path both fits use '
+               'the same counties, outcome months, and implementation measure from one month before the outcome.')
+    stored = st.session_state.get('h3_timing_sensitivity')
+    if stored and stored[0] != fingerprint:
+        st.session_state.pop('h3_timing_sensitivity', None)
+        stored = None
+    if st.button('Compare H3 attendance lags', key='h3_timing_run'):
+        st.session_state.pop('h3_timing_sensitivity', None)
+        stored = None
+        try:
+            with st.spinner('Comparing both attendance lags on matched county-months…'):
+                stored = fingerprint, compare_attendance_lags(archive)
+            st.session_state['h3_timing_sensitivity'] = stored
+        except (AuditError, ValueError, ArithmeticError) as error:
+            st.error(str(error))
+    if stored:
+        comparison, output = stored[1]
+        image = forest(comparison, label='measure', series='scenario', xlabel='Indirect-path ratio exp(a × b)')
+        if image:
+            st.image(image, width='stretch', alt='Indirect-path estimates for both attendance lags on the same records.')
+        else:
+            st.info('The matched records did not support finite indirect-path ratios. Review the model status below.')
+        view = {'measure': 'Path', 'scenario': 'Attendance lag', 'baseline_eligible': 'Baseline county-months',
+                'county_months': 'Matched county-months', 'counties': 'Counties', 'estimate': 'Path ratio',
+                'low': '95% lower', 'high': '95% upper', 'p_approx': 'Approximate p', 'status': 'Fit',
+                'diagnostic': 'Diagnostic'}
+        st.dataframe(comparison[list(view)].rename(columns=view), hide_index=True,
+                     column_config={label: st.column_config.NumberColumn(format='%.4f')
+                                    for label in ('Path ratio', '95% lower', '95% upper', 'Approximate p')})
+        st.caption('Points show finite fits. A missing interval indicates incomplete county jackknife inference. '
+                   'Both lags are reported as exploratory checks.')
+        st.download_button('Download H3 lag comparison', output, 'h3_attendance_lag_comparison.zip', 'application/zip')

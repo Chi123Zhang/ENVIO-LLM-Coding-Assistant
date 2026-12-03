@@ -41,6 +41,7 @@ def _forget_upload(role):
         st.session_state.pop('sequencing_h1d_result', None)
     if role != 'meetings':
         st.session_state.pop('sequencing_h5_result', None)
+        st.session_state.pop('sequencing_h5_robustness', None)
 
 
 def _remember_upload(role, key, multiple):
@@ -65,7 +66,7 @@ def _upload(role, label, types, *, multiple=False):
 
 
 def _clear():
-    for key in ('sequencing_h1d_result', 'sequencing_h5_result', 'sequencing_uploads',
+    for key in ('sequencing_h1d_result', 'sequencing_h5_result', 'sequencing_h5_robustness', 'sequencing_uploads',
                 'sequencing_evidence', 'sequencing_evidence_memory', 'sequencing_parse_memory',
                 'sequencing_evidence_timings'):
         st.session_state.pop(key, None)
@@ -250,7 +251,7 @@ def render(private, *, hypothesis):
         _render_comparison(meta, tables)
         _render_evidence(tables['h1d_counties'].county.tolist(), tables['h1d_slot_source_audit'], fingerprint, meetings)
     else:
-        _render_h5(meta, tables)
+        _render_h5(meta, tables, fingerprint)
 
 
 def _render_h1d(meta, tables):
@@ -332,7 +333,7 @@ def _render_comparison(meta, tables):
             st.dataframe(bounds.drop(columns='p_approx'), hide_index=True)
 
 
-def _render_h5(meta, tables):
+def _render_h5(meta, tables, fingerprint):
     if not (meta['annual'] or meta.get('annual_error')):
         st.info('Add the annual CDC table and rerun to see H5 results.')
     if meta.get('annual_error'):
@@ -353,6 +354,7 @@ def _render_h5(meta, tables):
         st.markdown('**H5 · Monthly death-rate contrasts**')
         st.caption(f"{meta['monthly']['county_months']} county-months · {meta['monthly']['counties']} counties. "
                    'The between-group row tests whether the changes differ. Group-specific rows describe each group.')
+        st.page_link('pages/05_ORCCA_H1d.py', label='Review the Tracker early-start evidence in H1d')
         columns = {
             'contrast': 'Comparison', 'rate_ratio': 'Rate ratio', 'lower_95': '95% CI lower',
             'upper_95': '95% CI upper', 'p_value': 'p-value',
@@ -369,3 +371,54 @@ def _render_h5(meta, tables):
                    'in the original CDC query before assigning the counts an overdose definition.')
         st.download_button('Download H5 p-values and intervals (CSV)', safe_csv(tables['h5_monthly_contrasts']),
                            'h5_monthly_contrasts.csv', 'text/csv')
+        _render_h5_robustness(tables, fingerprint)
+
+
+def _render_h5_robustness(tables, fingerprint):
+    from io import BytesIO
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    from .h5_robustness import robustness
+    from .ratio_chart import forest
+
+    st.subheader('H5 · Approval window and county sensitivity')
+    st.caption('Compare the full-period model with six complete months on each side of approval. The full-period refit '
+               'and six-month fit both omit the approval month and use monthly count intervals.')
+    stored = st.session_state.get('sequencing_h5_robustness')
+    if stored and stored[0] != fingerprint:
+        st.session_state.pop('sequencing_h5_robustness', None)
+        stored = None
+    if st.button('Compare H5 windows and county influence', key='h5_robustness_run'):
+        st.session_state.pop('sequencing_h5_robustness', None)
+        stored = None
+        try:
+            with st.spinner('Fitting the balanced window and omitting each county in turn…'):
+                result = robustness(tables['h5_monthly_input_bounds'], tables['h5_monthly_contrasts'])
+            stored = fingerprint, result
+            st.session_state['sequencing_h5_robustness'] = stored
+        except (AuditError, ValueError, ArithmeticError) as error:
+            st.error(str(error))
+    if stored:
+        scenarios, influence = stored[1]
+        image = forest(scenarios, label='scenario', xlabel='Between-group ratio of post/pre death rates')
+        if image:
+            st.image(image, width='stretch', alt='H5 between-group rate ratios across the approval and uncertainty checks.')
+        view = {'scenario': 'Comparison', 'counties': 'Counties', 'county_months': 'County-months',
+                'estimate': 'Rate ratio', 'low': '95% lower', 'high': '95% upper', 'p_approx': 'Approximate p',
+                'status': 'Fit status'}
+        numeric = {label: st.column_config.NumberColumn(format='%.4f')
+                   for label in ('Rate ratio', '95% lower', '95% upper', 'Approximate p')}
+        st.dataframe(scenarios.rename(columns=view), hide_index=True, column_config=numeric)
+        st.caption('The delete-county jackknife uses variation across county omissions with an approximate t reference. '
+                   'The other intervals are model based. Approval anchors these timing checks.')
+        with st.expander('County omission fits'):
+            st.dataframe(influence.rename(columns={**view, 'scenario': 'County omitted'}), hide_index=True,
+                         column_config=numeric)
+        output = BytesIO()
+        with ZipFile(output, 'w', ZIP_DEFLATED) as archive:
+            archive.writestr('approval_windows.csv', safe_csv(scenarios))
+            archive.writestr('county_omissions.csv', safe_csv(influence))
+            archive.writestr('README.txt', 'H5 exploratory rate-ratio checks. The baseline uses annual constraints. '
+                'The two comparison windows exclude approval month and use monthly suppression intervals. '
+                'All county omissions use the baseline model and contribute to the approximate t jackknife.\n')
+        st.download_button('Download H5 sensitivity results', output.getvalue(), 'h5_window_sensitivity.zip', 'application/zip')

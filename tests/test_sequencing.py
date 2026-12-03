@@ -226,3 +226,32 @@ def test_h1d_timing_does_not_pair_measurements_across_inputs():
     assert [row['seconds'] for row in history['original']] == [7, 1, .1, .002]
     assert [row['seconds'] for row in history['new inputs']] == [7, 1]
     assert history['original'][2]['reused'] == '2/2 PDFs'
+
+
+def test_h5_balanced_window_and_county_jackknife(monkeypatch):
+    from orcca_audit import h5_robustness as h5
+
+    months = pd.period_range('2020-01', '2021-06', freq='M').astype(str)
+    panel = pd.DataFrame([dict(month=month, county=county, approval_month=approval, more_early=early)
+                          for county, approval, early in [('A', '2020-07', True), ('B', '2020-08', True),
+                              ('C', '2020-07', False), ('D', '2020-08', False)] for month in months])
+    calls = []
+
+    def fit(data, *, annual_constraints):
+        calls.append((len(data), annual_constraints))
+        ratio = sum(ord(c) - 60 for c in data.county.unique()) / 25
+        return pd.DataFrame([dict(contrast=h5.H5_CONTRAST, rate_ratio=ratio, lower_95=.5, upper_95=1.5,
+                                  p_value=.5)]), {}
+
+    monkeypatch.setattr(h5, 'fit_monthly', fit)
+    baseline, _ = fit(panel, annual_constraints=True)
+    calls.clear()
+    scenarios, influence = h5.robustness(panel, baseline)
+    assert calls == [(54, True)] * 4 + [(48, False), (68, False)]
+    assert influence.scenario.tolist() == list('ABCD')
+    cluster = scenarios.iloc[1]
+    assert cluster.low < cluster.estimate < cluster.high
+    assert scenarios.iloc[3].county_months == 48
+    aligned = h5.approval_window(panel)
+    assert aligned.groupby('county').months_from_approval.apply(set).map(
+        lambda values: values == (set(range(-6, 7)) - {0})).all()
