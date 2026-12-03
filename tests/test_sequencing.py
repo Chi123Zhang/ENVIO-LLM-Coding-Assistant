@@ -77,7 +77,7 @@ def test_h1d_coverage_distinguishes_missing_month_from_baseline_carry():
 
 
 @pytest.mark.parametrize('page,run_key,count', [
-    ('pages/05_ORCCA_H1d.py', 'h1d_run', 2),
+    ('pages/05_ORCCA_H1d.py', 'h1d_run', 3),
     ('pages/06_ORCCA_H5.py', 'h5_run', 4),
 ])
 def test_independent_pages_keep_the_private_upload_gate(monkeypatch, page, run_key, count):
@@ -92,6 +92,8 @@ def test_independent_pages_keep_the_private_upload_gate(monkeypatch, page, run_k
     assert not at.exception
     assert at.button(key=run_key).disabled
     assert len(at.get('file_uploader')) == count
+    if run_key == 'h1d_run':
+        assert any(element.label == 'H1d meeting PDFs' for element in at.get('file_uploader'))
     monkeypatch.delenv('ORCCA_ALLOW_PRIVATE_UPLOADS')
     at.run()
     assert not at.get('file_uploader')
