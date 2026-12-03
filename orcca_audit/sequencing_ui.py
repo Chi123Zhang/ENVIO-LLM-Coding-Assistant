@@ -10,7 +10,9 @@ from .engine import AuditError
 from .exports import safe_csv
 from .h3_evidence_memory import MAX_BYTES, MAX_FILES, fingerprint as evidence_fingerprint
 from .sequencing import analyse, bundle
-from .sequencing_evidence import DEFAULT_QUERY, METHODS, case_query, date_cases, search_meetings
+from . import sequencing_charts as charts
+from .sequencing_evidence import DEFAULT_QUERY, METHODS, case_query, date_cases, record_timing, search_meetings
+from .sequencing_stats import BASELINE, EXPLICIT, LATE_WINDOW, MAX_ASSIGNMENTS, statistics
 
 
 def _correlation(result):
@@ -34,6 +36,7 @@ def _forget_upload(role):
     st.session_state.get('sequencing_uploads', {}).pop(role, None)
     if role in {'tracker', 'dictionary', 'meetings'}:
         st.session_state.pop('sequencing_evidence', None)
+        st.session_state.pop('sequencing_evidence_timings', None)
     if role in {'tracker', 'dictionary'}:
         st.session_state.pop('sequencing_h1d_result', None)
     if role != 'meetings':
@@ -63,7 +66,8 @@ def _upload(role, label, types, *, multiple=False):
 
 def _clear():
     for key in ('sequencing_h1d_result', 'sequencing_h5_result', 'sequencing_uploads',
-                'sequencing_evidence', 'sequencing_evidence_memory', 'sequencing_parse_memory'):
+                'sequencing_evidence', 'sequencing_evidence_memory', 'sequencing_parse_memory',
+                'sequencing_evidence_timings'):
         st.session_state.pop(key, None)
     st.session_state['sequencing_epoch'] = st.session_state.get('sequencing_epoch', 0) + 1
 
@@ -105,6 +109,7 @@ def _render_evidence(counties, audit, run_key):
         backends = tuple(method for method, label in METHODS.items() if mode in (compare, label))
         key = evidence_fingerprint([run_key, target, county, month, query, backends,
                                     sorted((name, sha256(raw).hexdigest()) for name, raw in files)])
+        timings = st.session_state.setdefault('sequencing_evidence_timings', {})
         previous = st.session_state.get('sequencing_evidence')
         result = previous[1] if previous and previous[0] == key else None
         if st.button('Find meeting evidence', key='h1d_find_evidence', disabled=not files or not query):
@@ -118,8 +123,10 @@ def _render_evidence(counties, audit, run_key):
                     result.update(review_case=case, tracker_sources=[dict(role=role, file=name, sha256=digest)
                                                                     for role, name, digest in run_key])
                 st.session_state['sequencing_evidence'] = key, result
+                record_timing(timings, key, result)
             except AuditError as error:
                 st.error(str(error))
+        _render_runtime(timings.get(key, []))
         if result:
             _render_evidence_results(result)
 
@@ -145,6 +152,25 @@ def _render_evidence_results(result):
         st.dataframe(inventory[inventory.status.eq('Excluded')], hide_index=True)
     st.download_button('Download H1d evidence and search log (JSON)', json.dumps(result, ensure_ascii=False, indent=2),
                        'h1d_meeting_evidence.json', 'application/json')
+
+
+def _figure(png, name, alt):
+    st.image(png, width='stretch', alt=alt)
+    st.download_button('Download figure (PNG)', png, name + '.png', 'image/png', key=name)
+
+
+def _render_runtime(rows):
+    st.markdown('**Figure 3 · AI retrieval and source memory**')
+    if not rows:
+        st.caption('Run a meeting search to plot its timing. Run the same search again to compare a repeat using source memory.')
+        return
+    data = pd.DataFrame(rows)
+    _figure(charts.runtime(data), 'h1d_ai_memory_runtime', 'Elapsed times for PDF preparation and retrieval.')
+    table = data.rename(columns={'run': 'Run', 'step': 'Step', 'seconds': 'Seconds', 'reused': 'Memory reused', 'status': 'Status'})
+    st.dataframe(table, hide_index=True, column_config={'Seconds': st.column_config.NumberColumn(format='%.4f')})
+    st.download_button('Download timing table (CSV)', safe_csv(table), 'h1d_ai_memory_timing.csv', 'text/csv')
+    st.caption('Times cover PDF preparation and search, including any model and index loading. '
+               'The repeat is measured with the same query, scope, methods, and source versions in this session.')
 
 
 def render(private, *, hypothesis):
@@ -202,10 +228,15 @@ def render(private, *, hypothesis):
         return
 
     meta, tables = stored[1]
+    if deployment and 'h1d_statistical_comparison' not in tables:
+        extra, assignments = statistics(tables['h1d_counties'], tables['h1d_slot_source_audit'])
+        tables.update(extra)
+        meta['h1d_unresolved_start_assignments'] = assignments
     st.download_button(f'Download {label} source report', bundle(meta, tables),
                        f'orcca_{hypothesis}_sequencing.zip', 'application/zip')
     if deployment:
         _render_h1d(meta, tables)
+        _render_comparison(meta, tables)
         _render_evidence(tables['h1d_counties'].county.tolist(), tables['h1d_slot_source_audit'], fingerprint)
     else:
         _render_h5(meta, tables)
@@ -236,6 +267,58 @@ def _render_h1d(meta, tables):
         audit = tables['h1d_slot_source_audit']
         st.dataframe(audit[audit.county.eq(choice) & audit.date_comparison_agrees.eq(False)], hide_index=True)
         st.caption('Date checks compare reported start and approval months. Month ties cannot establish day-level order.')
+
+
+def _comparison_table(frame):
+    columns = {'measure': 'Measure', 'counties': 'Counties', 'median_higher_early': 'Median · ≥50% early',
+               'median_lower_early': 'Median · <50% early', 'rho': 'Spearman ρ',
+               'p_permutation': 'Exact p', 'p_approx': 'Approximate p', 'p_holm_exact': 'Holm p'}
+    selected = [column for column in columns if column in frame]
+    st.dataframe(frame[selected].rename(columns=columns), hide_index=True,
+                 column_config={name: st.column_config.NumberColumn(format='%.4f')
+                                for name in ('Spearman ρ', 'Exact p', 'Approximate p', 'Holm p')})
+
+
+def _render_comparison(meta, tables):
+    county = tables['h1d_counties']
+    comparison = tables['h1d_statistical_comparison']
+    sensitivity = tables['h1d_county_sensitivity']
+    late = comparison.loc[comparison.endpoint.eq(LATE_WINDOW)].iloc[0]
+    st.subheader('H1d statistical comparison')
+    if pd.notna(late.p_permutation):
+        st.write(f"**Documented starts in approval months +4 to +6** · Spearman ρ {late.rho:.3f} · "
+                 f"Exact p {late.p_permutation:.4f} · Holm p {late.p_holm_exact:.4f}")
+    st.markdown('**Figure 1 · Early rollout and later expansion**')
+    _figure(charts.rollout(county), 'h1d_rollout_and_starts',
+            'County scatterplots of opening share, time to peak, and strategy starts in approval months four to six.')
+    _comparison_table(comparison)
+    st.caption('The opening share and both fixed-window counts form the three exploratory measures in the Holm correction. '
+               'Exact two-sided tests assume exchangeability and are available for three to eight counties with varying ranks. '
+               'Fixed-window counts use strategy slots with consistent identity and a recorded start month.')
+
+    st.markdown('**Figure 2 · County and reporting-rule sensitivity**')
+    difference = (county[EXPLICIT] - county[BASELINE]).abs()
+    default_county = int(difference.fillna(-1).to_numpy().argmax())
+    choice = st.selectbox('County shown in sensitivity figure', county.county, index=default_county, key='h1d_sensitivity_county')
+    trajectory = tables['h1d_monthly_trajectories'].loc[lambda rows: rows.county.eq(choice)]
+    _figure(charts.sensitivity(sensitivity, trajectory, choice), 'h1d_county_and_reporting_sensitivity',
+            'Rank correlations with each county omitted and the selected county trajectory under two rules.')
+    st.caption('Shaded months have unknown explicit status. Both trajectories use the same baseline peak threshold.')
+    with st.expander('Sensitivity statistics and fixed-window checks'):
+        st.dataframe(sensitivity.rename(columns={'omitted_county': 'County omitted', 'measure': 'Measure',
+                    'counties': 'Counties', 'rho': 'Spearman ρ', 'p_permutation': 'Exact p', 'p_approx': 'Approximate p'})
+                    [['County omitted', 'Measure', 'Counties', 'Spearman ρ', 'Exact p', 'Approximate p']], hide_index=True,
+                    column_config={column: st.column_config.NumberColumn(format='%.4f')
+                                   for column in ('Spearman ρ', 'Exact p', 'Approximate p')})
+        _comparison_table(tables['h1d_fixed_window_checks'])
+        assignments = meta['h1d_unresolved_start_assignments']
+        bounds = tables['h1d_unresolved_start_sensitivity']
+        if assignments > MAX_ASSIGNMENTS:
+            st.caption(f'{assignments:,} possible counts from unresolved slots exceed the enumeration limit of {MAX_ASSIGNMENTS}.')
+        elif assignments > 1 and not bounds.empty:
+            st.caption(f'{len(bounds)} scenarios assign unresolved slots in or out of months +4 to +6. '
+                       'Exact p-values in this check are unadjusted.')
+            st.dataframe(bounds.drop(columns='p_approx'), hide_index=True)
 
 
 def _render_h5(meta, tables):

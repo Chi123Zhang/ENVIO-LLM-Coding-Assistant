@@ -79,3 +79,18 @@ def search_meetings(files, counties, county, month, query, backends, parse_memor
                 in_scope_files=sum(row['status'] == 'In scope' for row in inventory),
                 indexed_files=len(current_parses), reused_parses=sum(row['parse_reused'] for row in inventory),
                 scoped_chunks=len(documents), inventory=inventory, results=results)
+
+
+def record_timing(history, key, result):
+    """Keep the first and latest measured runs for exactly the same inputs."""
+    rows = [dict(step='PDF preparation', seconds=result['indexing_seconds'],
+                 reused=f"{result['reused_parses']}/{result['indexed_files']} PDFs", status='Completed')]
+    for method, run in result['results'].items():
+        rows.append(dict(step='Hybrid retrieval' if method == 'hybrid_rrf' else METHODS[method],
+                         seconds=run['elapsed_seconds'], reused='Yes' if run.get('memory_reused') else 'No',
+                         status='Retrieved' if run['citations'] else run['status'].replace('_', ' ')))
+    if key not in history and len(history) >= 24:
+        history.pop(next(iter(history)))
+    prior = history.get(key, [])
+    label = 'Repeat in this session' if prior else 'First measured run'
+    history[key] = prior[:len(rows)] + [dict(run=label, **row) for row in rows]

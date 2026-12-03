@@ -142,6 +142,8 @@ def test_workspace_options_and_independent_results(monkeypatch):
     assert not at.exception
     assert at.session_state['sequencing_h1d_result'][0] == before
     assert any(button.label == 'Download H1d source report' for button in at.get('download_button'))
+    assert sum(button.label == 'Download figure (PNG)' for button in at.get('download_button')) == 2
+    assert any('Figure 3 · AI retrieval and source memory' in element.value for element in at.markdown)
     assert at.radio(key='h1d_evidence_method').value == 'Compare both methods'
     assert at.button(key='h1d_find_evidence').disabled
 
@@ -181,3 +183,42 @@ def test_h1d_evidence_keeps_shared_scope_and_reuses_only_unchanged_parses(monkey
     assert not any(search['memory_reused'] for search in changed['results'].values())
     assert parsed == [*files, (files[0][0], b'updated')]
     assert searches == [(method, [doc]) for doc in ('old', 'old', 'updated') for method in evidence.METHODS]
+
+
+def test_h1d_comparisons_recompute_for_changed_measurements():
+    from orcca_audit.sequencing_stats import BASELINE, EXPLICIT, OPENING, EARLY_WINDOW, LATE_WINDOW, statistics
+
+    names = list('ABCD')
+    county = pd.DataFrame({'county': names, 'pct_early': [10, 35, 65, 90],
+        'more_early': [False, False, True, True], 'strategies': [3, 3, 4, 4],
+        'approval_month': ['2021-02'] * 4, 'slots_with_unresolved_identity_or_date': [0, 0, 0, 1],
+        OPENING: [30, 20, 65, 80], BASELINE: [3, 4, 5, 7], EXPLICIT: [3, 4, None, 8],
+        EARLY_WINDOW: [2, 0, 1, 4], LATE_WINDOW: [0, 1, 2, 4]})
+    audit = pd.DataFrame({'county': names, 'slot': [1] * 4, 'strategy_code': [1] * 4,
+                          'implementation_month': ['2021-05', '2021-07', '2021-06', '2021-06']})
+    first, assignments = statistics(county, audit)
+    different, _ = statistics(county.assign(**{LATE_WINDOW: [4, 1, 0, 0]}), audit)
+    before = first['h1d_statistical_comparison'].set_index('endpoint').loc[LATE_WINDOW]
+    after = different['h1d_statistical_comparison'].set_index('endpoint').loc[LATE_WINDOW]
+    assert before.rho == pytest.approx(1) and after.rho < 0
+    assert before.p_permutation == pytest.approx(2 / 24)
+    assert before.p_holm_exact == pytest.approx(.25)
+    assert before.median_higher_early == 3 and after.median_higher_early == 0
+    assert len(first['h1d_county_sensitivity']) == 15
+    assert assignments == len(first['h1d_unresolved_start_sensitivity']) == 2
+
+
+def test_h1d_timing_does_not_pair_measurements_across_inputs():
+    from orcca_audit.sequencing_evidence import record_timing
+
+    initial = dict(indexing_seconds=7, reused_parses=0, indexed_files=2,
+                   results={'bm25': dict(elapsed_seconds=1, citations=['evidence'])})
+    repeat = dict(initial, indexing_seconds=.1, reused_parses=2,
+                  results={'bm25': dict(elapsed_seconds=.002, citations=['evidence'], memory_reused=True)})
+    history = {}
+    record_timing(history, 'original', initial)
+    record_timing(history, 'original', repeat)
+    record_timing(history, 'new inputs', initial)
+    assert [row['seconds'] for row in history['original']] == [7, 1, .1, .002]
+    assert [row['seconds'] for row in history['new inputs']] == [7, 1]
+    assert history['original'][2]['reused'] == '2/2 PDFs'
