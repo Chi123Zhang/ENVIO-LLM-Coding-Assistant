@@ -187,6 +187,62 @@ def test_h1d_evidence_keeps_shared_scope_and_reuses_only_unchanged_parses(monkey
     assert searches == [(method, [doc]) for doc in ('old', 'old', 'updated') for method in evidence.METHODS]
 
 
+def test_h1d_conclusion_uses_explicit_activity_dates_and_original_quotes():
+    from orcca_audit.sequencing_findings import meeting_conclusion
+
+    case = dict(setting='North Coalition', reported_start_months=['2020-05'])
+    report = 'The North Coalition provided pop-up naloxone training at the fair.'
+    passage = dict(text=report, source_file='County_2021-09-23.pdf', meeting_date='2021-09-23',
+                   page=4, line_start=7)
+    plans = dict(passage, text='We plan to start naloxone distribution in May 2020. '
+                 'The North Coalition did not provide naloxone training.')
+
+    def conclude(items):
+        return meeting_conclusion(dict(in_scope_files=1, results={
+            'bm25': {'citations': items}, 'hybrid_rrf': {'citations': items}}), case)
+
+    later = conclude([plans, passage])
+    assert 'pop-up training' in later['observation'] and 'north coalition' in later['observation']
+    assert 'unresolved' in later['timing'] and later['candidate_start_months'] == []
+    assert [(row['quote'], row['page'], row['retrieval_methods']) for row in later['evidence']] == [
+        (report, 4, ['bm25', 'hybrid_rrf'])]
+
+    exact = conclude([dict(passage, text='The North Coalition began naloxone distribution in May 2020.')])
+    assert exact['candidate_start_months'] == ['2020-05'] and 'consistent' in exact['timing']
+
+    different = conclude([dict(passage, text='The North Coalition began naloxone distribution in June 2020.')])
+    assert '2020-06' in different['timing'] and 'consistent' not in different['timing']
+    missing = conclude([plans])
+    assert 'no explicit statement' in missing['observation'] and not missing['evidence']
+
+
+def test_h1d_page_writes_a_conclusion_after_the_meeting_search(monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    from orcca_audit import sequencing_ui as ui
+
+    def search(files, counties, county, month, query, backends, parse_memory, search_memory):
+        evidence = dict(text='Our coalition provided online naloxone training.', source_file='source.pdf',
+                        meeting_date='2021-09-23', page=3, line_start=9)
+        return dict(in_scope_files=1, scoped_chunks=1, reused_parses=0, indexed_files=1, indexing_seconds=.1,
+                    inventory=[dict(status='In scope')], results={backend: dict(
+                        citations=[evidence], status='retrieved', elapsed_seconds=.1) for backend in backends})
+
+    monkeypatch.setattr(ui, 'search_meetings', search)
+    app = AppTest.from_string("""
+        import pandas as pd
+        from orcca_audit import sequencing_ui as ui
+        ui._render_evidence(['A'], pd.DataFrame({'date_comparison_agrees': [], 'county': [], 'slot': []}),
+                            (('tracker','tracker.xlsx','digest'),), [('source.pdf', b'pdf')])
+    """).run()
+    assert not app.subheader
+    app.button(key='h1d_find_evidence').click().run()
+    assert not app.exception
+    assert app.subheader[0].value == 'H1d conclusion from meeting evidence'
+    assert any('online training' in element.value for element in app.markdown)
+    assert any('source.pdf' in element.value and 'page 3' in element.value for element in app.text)
+    assert app.session_state.sequencing_evidence[1]['conclusion']['evidence'][0]['page'] == 3
+
+
 def test_h1d_comparisons_recompute_for_changed_measurements():
     from orcca_audit.sequencing_stats import BASELINE, EXPLICIT, OPENING, EARLY_WINDOW, LATE_WINDOW, statistics
 

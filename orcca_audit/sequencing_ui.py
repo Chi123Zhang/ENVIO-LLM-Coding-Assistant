@@ -12,6 +12,7 @@ from .h3_evidence_memory import MAX_BYTES, MAX_FILES, fingerprint as evidence_fi
 from .sequencing import analyse, bundle
 from . import sequencing_charts as charts
 from .sequencing_evidence import DEFAULT_QUERY, METHODS, case_query, date_cases, record_timing, search_meetings
+from .sequencing_findings import meeting_conclusion
 from .sequencing_stats import BASELINE, EXPLICIT, LATE_WINDOW, MAX_ASSIGNMENTS, statistics
 
 
@@ -75,7 +76,7 @@ def _clear():
 
 def _meeting_upload():
     with st.expander('Supporting documents for AI evidence', expanded=True):
-        st.caption('Upload meeting PDFs to retrieve source passages and measure search and memory timing. '
+        st.caption('Upload meeting PDFs to generate source-backed conclusions and measure search and memory timing. '
                    'Tracker and REDCap files are sufficient for the county statistics and the first two figures.')
         files = _upload('meetings', 'H1d meeting PDFs', ['pdf'], multiple=True)
         st.caption(f'Up to {MAX_FILES} PDFs and {MAX_BYTES // (1024 * 1024)} MB total. '
@@ -92,8 +93,8 @@ def _render_evidence(counties, audit, run_key, files):
     with st.expander('AI tools · Verify strategy dates in meeting records', expanded=True):
         st.write(f'{len(cases)} strategies to review across {flagged} Tracker reports. '
                  'Compare the 09b fast-track flag with reported implementation and approval months.')
-        st.caption('Compare the top five original passages from each method using the same county, query, and meeting files. '
-                   'Review the organization, activity, and dates in context before proposing a correction.')
+        st.caption('Run the search to get a conclusion about documented delivery and the reported start month. '
+                   'Each finding points to an original meeting passage for review.')
         if not files:
             st.caption('Add meeting PDFs under Supporting documents for AI evidence at the top of this page.')
 
@@ -133,13 +134,34 @@ def _render_evidence(counties, audit, run_key, files):
                         st.session_state.setdefault('sequencing_evidence_memory', {}))
                     result.update(review_case=case, tracker_sources=[dict(role=role, file=name, sha256=digest)
                                                                     for role, name, digest in run_key])
+                    result['conclusion'] = meeting_conclusion(result, case)
                 st.session_state['sequencing_evidence'] = key, result
                 record_timing(timings, key, result)
             except AuditError as error:
                 st.error(str(error))
+        if result:
+            _render_meeting_conclusion(result['conclusion'])
         _render_runtime(timings.get(key, []))
         if result:
             _render_evidence_results(result)
+
+
+def _render_meeting_conclusion(conclusion):
+    st.subheader('H1d conclusion from meeting evidence')
+    st.write(conclusion['observation'])
+    st.markdown('**Tracker start-date review**')
+    if months := conclusion.get('tracker_start_months'):
+        st.text(f"Tracker start month(s): {', '.join(months)}")
+    st.write(conclusion['timing'])
+    if conclusion['evidence']:
+        with st.expander('Source quotes used in this conclusion', expanded=True):
+            for item in conclusion['evidence']:
+                methods = ', '.join(METHODS[method] for method in item['retrieval_methods'])
+                date = f" · {item['meeting_date']}" if item['meeting_date'] else ''
+                st.text(f"{item['kind']} · {item['source_file']}{date} · page {item['page']}, "
+                        f"excerpt starts at line {item['line_start']} · {methods}")
+                st.text(item['quote'])
+    st.caption('The conclusion uses the retrieved quotations. H1d estimates use the uploaded Tracker records.')
 
 
 def _render_evidence_results(result):
