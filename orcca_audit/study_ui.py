@@ -66,7 +66,7 @@ def render_search(project):
 def render():
     from .workflow_ui import navigation, project_header, render_review, update_input, retained_inputs
     st.title('H3 Study Workspace')
-    st.caption('Workflow release: 2026-12-03 · Automatic H3 results and source evidence')
+    st.caption('Workflow release: 2026-12-03 · Downloadable H3 pathway, sensitivity and evidence figures')
     st.caption('Prepare the H3 mediation analysis and review its original sources.')
     navigation()
     st.sidebar.page_link('pages/01_ORCCA_Research_Audit.py',label='Current data review')

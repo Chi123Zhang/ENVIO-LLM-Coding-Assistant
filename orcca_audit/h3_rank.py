@@ -194,6 +194,11 @@ def rank_phases(panel):
 def analyse(archive, tracker, dictionary):
     panel, start_audit, model, source = phases(archive, tracker, dictionary)
     coverage, draws, envelope, gaps = rank_phases(panel)
+    early_attendance = panel.loc[panel.phase_month.between(2, 4),
+                                 ['county', 'phase_month', 'attendance_month', 'attendance']].copy()
+    early_attendance['months_after_approval'] = early_attendance.pop('phase_month') - 1
+    early_attendance['donor_estimate'] = early_attendance.attendance.isna() & early_attendance.county.isin(
+        coverage.loc[coverage.first_link, 'county'])
     paths = []
     for menu in MENUS:
         diagnostics, estimates, _, _ = run_specification(model,menu,'starts')
@@ -206,7 +211,8 @@ def analyse(archive, tracker, dictionary):
     ordered = raw.fillna(1).sort_values(kind='stable')
     corrected = np.minimum(1,np.maximum.accumulate(ordered*np.arange(len(paths),0,-1)))
     paths.loc[ordered.index,'p_holm'] = np.where(raw.loc[ordered.index].notna(),corrected,np.nan)
-    return dict(coverage=coverage,draws=draws,envelope=envelope,gaps=gaps,start_audit=start_audit,paths=paths,source=source)
+    return dict(coverage=coverage,draws=draws,envelope=envelope,gaps=gaps,start_audit=start_audit,
+                paths=paths,source=source,early_attendance=early_attendance)
 
 
 def download(result, evidence):
