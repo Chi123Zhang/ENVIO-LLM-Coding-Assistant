@@ -72,7 +72,20 @@ def _clear():
     st.session_state['sequencing_epoch'] = st.session_state.get('sequencing_epoch', 0) + 1
 
 
-def _render_evidence(counties, audit, run_key):
+def _meeting_upload():
+    with st.expander('Supporting documents for AI evidence', expanded=True):
+        st.caption('Upload meeting PDFs to retrieve source passages and measure search and memory timing. '
+                   'Tracker and REDCap files are sufficient for the county statistics and the first two figures.')
+        files = _upload('meetings', 'H1d meeting PDFs', ['pdf'], multiple=True)
+        st.caption(f'Up to {MAX_FILES} PDFs and {MAX_BYTES // (1024 * 1024)} MB total. '
+                   'Include the county and meeting date in each filename.')
+        uploaded = st.session_state.get(f"sequencing_meetings_{st.session_state.get('sequencing_epoch', 0)}", [])
+        if len(uploaded) > MAX_FILES or sum(file.size for file in uploaded) > MAX_BYTES:
+            st.error('The meeting upload exceeds the file or size limit.')
+    return files
+
+
+def _render_evidence(counties, audit, run_key, files):
     cases = date_cases(audit)
     flagged = sum(case['flagged_reports'] for case in cases.values())
     with st.expander('AI tools · Verify strategy dates in meeting records', expanded=True):
@@ -80,11 +93,8 @@ def _render_evidence(counties, audit, run_key):
                  'Compare the 09b fast-track flag with reported implementation and approval months.')
         st.caption('Compare the top five original passages from each method using the same county, query, and meeting files. '
                    'Review the organization, activity, and dates in context before proposing a correction.')
-        files = _upload('meetings', 'H1d meeting PDFs', ['pdf'], multiple=True)
-        st.caption(f'Up to {MAX_FILES} PDFs and {MAX_BYTES // (1024 * 1024)} MB total. Include the county and meeting date in each filename.')
-        uploaded = st.session_state.get(f"sequencing_meetings_{st.session_state.get('sequencing_epoch', 0)}", [])
-        if len(uploaded) > MAX_FILES or sum(file.size for file in uploaded) > MAX_BYTES:
-            st.error('The meeting upload exceeds the file or size limit.')
+        if not files:
+            st.caption('Add meeting PDFs under Supporting documents for AI evidence at the top of this page.')
 
         target = st.selectbox('Evidence review case', ['County-wide search', *cases], key='h1d_evidence_case')
         case = cases.get(target)
@@ -206,6 +216,7 @@ def render(private, *, hypothesis):
                     if uploaded := _upload(role, name, types):
                         files[role] = uploaded[0]
             st.caption('The annual table supports the annual comparison. Add the monthly table for the monthly model.')
+    meetings = _meeting_upload() if deployment else []
     fingerprint = tuple((role, name, sha256(raw).hexdigest()) for role, (name, raw) in files.items())
     if stored and stored[0] != fingerprint:
         st.session_state.pop(state_key, None)
@@ -237,7 +248,7 @@ def render(private, *, hypothesis):
     if deployment:
         _render_h1d(meta, tables)
         _render_comparison(meta, tables)
-        _render_evidence(tables['h1d_counties'].county.tolist(), tables['h1d_slot_source_audit'], fingerprint)
+        _render_evidence(tables['h1d_counties'].county.tolist(), tables['h1d_slot_source_audit'], fingerprint, meetings)
     else:
         _render_h5(meta, tables)
 
