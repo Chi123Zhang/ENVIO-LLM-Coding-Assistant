@@ -12,7 +12,7 @@ _START = re.compile(r'\b(?:began|started|launched|commenced|first (?:provided|di
 _CHANGE = re.compile(r'\b(?:resumed|restarted|paused|suspended|discontinued|stopped)\b', re.I)
 _UNCERTAIN = re.compile(
     r"\b(?:plan(?:s|ned|ning)? to|intend(?:s|ed)? to|hope(?:s|d)? to|propos(?:e|ed|es) to|"
-    r"aim(?:s|ed)? to|whether|will|would|could|should|may(?!\s+\d)|might|if|"
+    r"aim(?:s|ed)? to|goal(?:s)?|target(?:s)?|ready to|trained to|whether|will|would|could|should|may(?!\s+\d)|might|if|"
     r"not yet|not|never|no longer|no one|(?:did|does|was|were|has|have)n['’]t)\b", re.I)
 _DISCUSSION = re.compile(r'\b(?:discuss\w*|plan\w*|consider\w*|explor\w*|talk\w*)\b', re.I)
 _MODE = re.compile(r'\b(?:in[- ]person|face[- ]to[- ]face|virtual(?:ly)?|online|pop[- ]ups?)\b', re.I)
@@ -72,8 +72,7 @@ def _statements(searches, phrases):
                     continue
                 start, change, delivery = _START.search(sentence), _CHANGE.search(sentence), _DELIVERY.search(sentence)
                 action = start or change or delivery
-                if not action or _UNCERTAIN.search(sentence[:action.end()]) or _UNCERTAIN.search(
-                        sentence[action.end():action.end() + 24]):
+                if not action or _UNCERTAIN.search(sentence[:action.end() + 24]):
                     continue
                 if not _OEND.search(sentence[max(0, action.start() - 55):action.end() + 110]):
                     continue

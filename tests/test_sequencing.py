@@ -195,7 +195,9 @@ def test_h1d_conclusion_uses_explicit_activity_dates_and_original_quotes():
     passage = dict(text=report, source_file='County_2021-09-23.pdf', meeting_date='2021-09-23',
                    page=4, line_start=7)
     plans = dict(passage, text='We plan to start naloxone distribution in May 2020. '
-                 'The North Coalition did not provide naloxone training.')
+                 'The North Coalition did not provide naloxone training. '
+                 'The goal calls for providing naloxone training by July 2021. '
+                 'A clinician has been trained to provide naloxone training.')
 
     def conclude(items):
         return meeting_conclusion(dict(in_scope_files=1, results={
