@@ -154,7 +154,7 @@ def _render_meeting_conclusion(conclusion, report):
     if months := conclusion.get('tracker_start_months'):
         st.text(f"Tracker start month(s): {', '.join(months)}")
     st.write(conclusion['timing'])
-    st.download_button('Download readable H1d report (HTML)', report, 'h1d_evidence_report.html', 'text/html',
+    st.download_button('Download readable H1d report (PDF)', report, 'h1d_evidence_report.pdf', 'application/pdf',
                        key='h1d_readable_evidence_report')
     if conclusion['evidence']:
         with st.expander('Source quotes used in this conclusion', expanded=True):

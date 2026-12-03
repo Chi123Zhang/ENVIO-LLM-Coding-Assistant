@@ -246,11 +246,13 @@ def test_h1d_page_writes_a_conclusion_after_the_meeting_search(monkeypatch):
     assert any('online training' in element.value for element in app.markdown)
     assert any('source.pdf' in element.value and 'page 3' in element.value for element in app.text)
     assert app.session_state.sequencing_evidence[1]['conclusion']['evidence'][0]['page'] == 3
-    assert any(button.label == 'Download readable H1d report (HTML)' for button in app.get('download_button'))
+    assert any(button.label == 'Download readable H1d report (PDF)' for button in app.get('download_button'))
     assert [tab.label for tab in app.tabs] == ['BM25 + vector search + reranking', 'BM25']
 
 
 def test_h1d_readable_report_uses_current_evidence_and_escapes_uploaded_text():
+    from pypdf import PdfReader
+
     from orcca_audit.sequencing_report import h1d_report
 
     result = dict(county='County A', meeting_month='2021-09', query='Verify <training>',
@@ -264,10 +266,12 @@ def test_h1d_readable_report_uses_current_evidence_and_escapes_uploaded_text():
     comparison = pd.DataFrame([dict(measure='Documented starts', counties=8, rho=-.945,
                                     p_permutation=.0018, p_holm_exact=.0054)])
     report = h1d_report(result, comparison)
-    assert 'County A · Strategy 3 · 2021-09' in report
-    assert '0.0054' in report and 'Start month unresolved.' in report
-    assert 'page 14' in report and 'minutes &lt;draft&gt;.pdf' in report
-    assert '<training>' not in report and 'The program provided &lt;training&gt;.' in report
+    reader = PdfReader(BytesIO(report))
+    text = ' '.join(' '.join(page.extract_text().split()) for page in reader.pages)
+    assert 'County A | Strategy 3 | 2021-09' in text
+    assert '0.0054' in text and 'Start month unresolved.' in text
+    assert 'page 14' in text and 'minutes <draft>.pdf' in text
+    assert 'The program provided <training>.' in text
 
 
 def test_h1d_comparisons_recompute_for_changed_measurements():
