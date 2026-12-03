@@ -18,9 +18,9 @@ from .exports import safe_csv
 from .h3_attendance_evidence import load_source
 from .h3_no_change import MENU_FIELDS, update_definitions
 from .h3_source_analysis import run_specification
-from .h3_sources import MENUS, code, tracker_measurements
+from .h3_sources import MENUS, code, date_pair, tracker_measurements
 from .io import read_table, read_workbook
-from .sequencing import PERIODS, correlation, h1d
+from .sequencing import correlation
 
 DRAWS = 60
 SEED = 4912026
@@ -28,24 +28,32 @@ SEED = 4912026
 
 def documented_starts(tracker, dictionary):
     snapshots, evidence, _ = tracker_measurements(tracker, dictionary)
-    counties, _, _ = h1d(tracker, dictionary)
-    approvals = counties[['county','approval_month']].dropna()
     raw = read_workbook(tracker[1], positional_sheets=('Sheet1',))['orcca_tracker_v2']
     rows = raw.set_index('_source_row').to_dict('index')
     definitions = read_table(dictionary[1], dictionary[0], sheet='ORCCAT_DD')
     update_definitions(definitions, set(raw.hcs_orc2version.astype(str)), dictionary[0])
     date_fields = definitions[definitions['Field Label'].str.contains('implementation start date', case=False, na=False)]
     supported = set(zip(date_fields.Version.astype(str), date_fields['Variable / Field Name']))
-    audit = []
-    for row in evidence.loc[evidence.tracker_month.isin(PERIODS)].itertuples():
+    approval_fields = definitions[definitions['Field Label'].str.contains('action plan approval date', case=False, na=False)]
+    defined_approvals = set(zip(approval_fields.Version.astype(str),approval_fields['Variable / Field Name']))
+    audit, approval_reports = [], []
+    for row in evidence.itertuples():
         menu_id, _, _, _, suffix, _ = MENUS[row.menu]
         prefix = f'hcs_orc2{menu_id}'
         identity = code(rows[row.tracker_row].get(f'{prefix}_{row.slot}'))
+        approval_field = f'{prefix}j_{row.slot}'
+        if row.menu=='OEND' and identity and (row.version,approval_field) in defined_approvals:
+            date = date_pair(rows[row.tracker_row],approval_field)
+            if date:
+                approval_reports.append((row.county,date))
         accepted = bool(row.start_month and row.start_rule == 'applicable' and row.start_code == '1'
                         and row.start_month <= row.tracker_month
                         and (row.version, f'{prefix}{suffix}_{row.slot}') in supported)
         audit.append(dict(county=row.county, menu=row.menu, slot=row.slot, identity=identity, start=row.start_month,
                           verified=bool(accepted and identity), tracker_row=row.tracker_row))
+    if not approval_reports:
+        raise AuditError('The supplied Tracker and dictionary have no identifiable OEND action-plan approval dates.')
+    approvals = pd.DataFrame(approval_reports,columns=['county','approval_month']).groupby('county',as_index=False).min()
     slots = []
     for (county, menu, slot), reports in pd.DataFrame(audit).groupby(['county','menu','slot']):
         identities = set(reports.identity) - {''}
@@ -58,13 +66,15 @@ def documented_starts(tracker, dictionary):
     slots = pd.DataFrame(slots)
     starts = slots.dropna(subset='start').groupby(['county','menu','start']).size().rename('starts').reset_index()
 
+    first_report = snapshots.mediator_month.min()
+
     def no_change(row):
         source = rows[row.tracker_row]
         global_flag, menu_flag = (code(source.get(key)) for key in ('hcs_orc2b', MENU_FIELDS[row.menu]))
-        return (row.mediator_month != PERIODS[0] and code(source.get('hcs_orc2a')) == '1'
+        return (row.mediator_month != first_report and code(source.get('hcs_orc2a')) == '1'
                 and (global_flag == '0' and menu_flag != '1' or global_flag == '1' and menu_flag == '0'))
 
-    months = snapshots.loc[snapshots.mediator_month.isin(PERIODS)].copy()
+    months = snapshots.copy()
     months['eligible'] = months.listed_slots.gt(0) | pd.Series(
         [no_change(r) for r in months.itertuples()], index=months.index, dtype=bool)
     months = months.merge(starts.rename(columns={'start': 'mediator_month'}),

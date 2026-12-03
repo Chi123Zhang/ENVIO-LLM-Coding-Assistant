@@ -46,14 +46,14 @@ def render(private):
     st.subheader('Build H3 inputs from original sources')
     st.write('Start with three original tables: the Tracker, monthly CDC deaths and annual CDC deaths. '
              'Add the dictionary and attendance records to define and measure the selected H3 pathway. '
-             'Meeting documents provide supporting evidence in a separate retrieval step.')
+             'Add meeting and interview files for source-backed H3 answers.')
     st.markdown('**How the files are used**')
     st.table([
         {'Input group': '1 · Primary data', 'Files': 'Tracker + monthly CDC + annual CDC',
          'Use': 'Implementation records, monthly death counts, annual population and consistency checks'},
         {'Input group': '2 · Definitions and process data', 'Files': 'REDCap dictionary + attendance CSVs',
          'Use': 'Field and status definitions; recorded coalition attendance (X) for the current pathway'},
-        {'Input group': '3 · RAG evidence', 'Files': 'Meeting PDFs for targeted attendance verification',
+        {'Input group': '3 · RAG evidence', 'Files': 'Meeting and interview documents or ZIP files',
          'Use': 'Retrieve original passages and page references; review evidence before accepting a value'},
     ])
     st.caption('The three primary tables alone do not supply coalition attendance. Attendance CSVs are '
