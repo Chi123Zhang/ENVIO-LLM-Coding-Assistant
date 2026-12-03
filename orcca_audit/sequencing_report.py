@@ -1,92 +1,126 @@
-"""Standalone, readable H1d reports built from the current private session."""
+"""Readable H1d evidence PDF rendered from the active research session."""
 
 from html import escape
+from io import BytesIO
+from pathlib import Path
 
+from matplotlib import get_data_path
 import pandas as pd
+from reportlab.lib import colors
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Table, TableStyle
 
 from .sequencing_evidence import METHODS
 
 
-_STYLES = """
-  :root { color-scheme: light; }
-  body { margin: 0; background: #f4f7f8; color: #17283a;
-         font: 15px/1.55 system-ui, sans-serif; }
-  main { max-width: 860px; margin: 34px auto; padding: 36px;
-         background: white; border-top: 5px solid #116b65; }
-  h1, h2 { line-height: 1.2; } h1 { margin: .2em 0; font-size: 2.1rem; }
-  h2 { margin: 1.6em 0 .45em; font-size: 1.25rem; } p { margin: .55em 0; }
-  .meta, .note { color: #526273; }
-  .finding { background: #eef8f5; padding: 1em 1.1em; border-left: 4px solid #116b65; }
-  .finding p:first-child { margin-top: 0; } .finding p:last-child { margin-bottom: 0; }
-  .table { overflow-x: auto; } table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: .55em .55em; border-bottom: 1px solid #e4e9ed; }
-  th { background: #f1f4f6; } td + td, th + th { white-space: nowrap; }
-  article { margin-top: 1em; border-bottom: 1px solid #e4e9ed; padding-bottom: .7em; }
-  article p { overflow-wrap: anywhere; } blockquote { margin: .5em 0 .5em 1em; }
-  details { margin-top: 1em; } summary { cursor: pointer; font-weight: 600; }
-  @media (max-width: 600px) { main { margin: 0; padding: 20px; } }
-  @media print { body { background: white; } main { margin: 0; padding: 0; }
-                 article, tr { break-inside: avoid; } h2 { break-after: avoid; } }
-"""
+_INK = colors.HexColor('#17283a')
+_MUTED = colors.HexColor('#536476')
+_TEAL = colors.HexColor('#116b65')
+_RULE = colors.HexColor('#dce5e8')
+_PALE = colors.HexColor('#eef6f4')
+_DASHES = str.maketrans({'‐': '-', '‑': '-', '–': '-', '—': '-'})
+
+
+def _styles():
+    fonts = Path(get_data_path()) / 'fonts' / 'ttf'
+    normal, bold = 'H1dSans', 'H1dSansBold'
+    if normal not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont(normal, str(fonts / 'DejaVuSans.ttf')))
+    if bold not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont(bold, str(fonts / 'DejaVuSans-Bold.ttf')))
+    body = ParagraphStyle('Body', fontName=normal, fontSize=9.7, leading=14, textColor=_INK, spaceAfter=5)
+    return dict(
+        body=body,
+        title=ParagraphStyle('Title', parent=body, fontName=bold, fontSize=24, leading=28, spaceAfter=8),
+        summary=ParagraphStyle('Summary', parent=body, fontSize=10.5, leading=15, textColor=_INK, spaceAfter=7),
+        heading=ParagraphStyle('Section', parent=body, fontName=bold, fontSize=12, leading=15, textColor=_TEAL,
+                               spaceBefore=13, spaceAfter=6, keepWithNext=True),
+        note=ParagraphStyle('Note', parent=body, fontSize=8.1, leading=11.5, textColor=_MUTED),
+        cell=ParagraphStyle('Cell', parent=body, fontSize=8.2, leading=11, spaceAfter=0),
+        table_head=ParagraphStyle('Table head', parent=body, fontName=bold, fontSize=8.2, leading=11, spaceAfter=0),
+        ref=ParagraphStyle('Reference', parent=body, fontSize=8.1, leading=11.5, textColor=_MUTED, spaceAfter=2),
+        quote=ParagraphStyle('Quote', parent=body, leftIndent=9, spaceAfter=8),
+    )
+
+
+def _line(value, style):
+    return Paragraph(escape(str(value).translate(_DASHES)), style)
 
 
 def _number(value):
     return f'{value:.4f}' if pd.notna(value) else '—'
 
 
-def _statistics(comparison):
-    rows = ''.join(
-        f'<tr><td>{escape(row.measure)}</td><td>{row.counties}</td><td>{_number(row.rho)}</td>'
-        f'<td>{_number(row.p_permutation)}</td><td>{_number(row.p_holm_exact)}</td></tr>'
-        for row in comparison.itertuples(index=False))
-    return (
-        '<h2>H1d statistical results</h2><div class="table"><table><thead><tr>'
-        '<th scope="col">Tracker measure</th><th scope="col">Counties</th><th scope="col">Spearman ρ</th>'
-        '<th scope="col">Exact p</th><th scope="col">Holm p</th></tr></thead>'
-        f'<tbody>{rows}</tbody></table></div>'
-        '<p class="note">The estimates use county-level Tracker measurements and two-sided exact permutation tests. '
-        'Holm adjustment covers opening share and the two exploratory fixed-window counts.</p>')
+def _statistics(comparison, styles):
+    headings = ('Tracker measure', 'Counties', 'Spearman ρ', 'Exact p', 'Holm p')
+    entries = [[_line(value, styles['table_head']) for value in headings]]
+    for row in comparison.itertuples(index=False):
+        values = (row.measure, row.counties, _number(row.rho), _number(row.p_permutation),
+                  _number(row.p_holm_exact))
+        entries.append([_line(value, styles['cell']) for value in values])
+    table = Table(entries, colWidths=[264, 57, 79, 62, 62], repeatRows=1, hAlign='LEFT')
+    table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), _PALE),
+        ('LINEBELOW', (0, 0), (-1, -1), .45, _RULE),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('TOPPADDING', (0, 0), (-1, -1), 5),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+    ]))
+    return table
 
 
-def _source_quotes(items):
-    if not items:
-        return '<p>The current search did not produce a quotation for the automated conclusion.</p>'
-    cards = []
-    for item in items:
-        methods = ', '.join(METHODS[method] for method in item['retrieval_methods'])
-        date = item['meeting_date'] or 'Meeting date unavailable'
-        cards.append(
-            f'<article><strong>{escape(item["kind"])}</strong><p class="meta">'
-            f'{escape(item["source_file"])} · {escape(date)} · page {item["page"]} · '
-            f'excerpt starts at line {item["line_start"]} · {escape(methods)}</p>'
-            f'<blockquote>{escape(item["quote"])}</blockquote></article>')
-    return ''.join(cards)
+def _footer(canvas, doc):
+    canvas.setStrokeColor(_RULE)
+    canvas.line(doc.leftMargin, 32, doc.leftMargin + doc.width, 32)
+    canvas.setFillColor(_MUTED)
+    canvas.setFont('H1dSans', 8)
+    canvas.drawString(doc.leftMargin, 20, 'ORCCA  |  H1d evidence report')
+    canvas.drawRightString(doc.leftMargin + doc.width, 20, str(doc.page))
 
 
 def h1d_report(result, comparison):
-    conclusion = result['conclusion']
-    case = result['review_case']
-    county = escape(result['county'])
+    """Return a self-contained PDF with current statistical estimates and cited findings."""
+    styles = _styles()
+    summary, heading, note, body = (styles[key] for key in ('summary', 'heading', 'note', 'body'))
+    conclusion, case = result['conclusion'], result['review_case']
     target = f'Strategy {case["slot"]}' if case else 'County-wide search'
-    month = escape(result['meeting_month']) if result['meeting_month'] else 'All uploaded meeting months'
-    tracker_months = ', '.join(conclusion.get('tracker_start_months', ()))
-    tracker = f'<p>Tracker start month(s) · {escape(tracker_months)}</p>' if tracker_months else ''
-    methods = ''.join(
-        f'<li><strong>{escape(METHODS[method])}</strong> · {len(search["citations"])} retrieved passages</li>'
-        for method, search in result['results'].items())
-    return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>H1d evidence report · {county}</title><style>{_STYLES}</style></head>
-<body><main>
-<h1>H1d evidence report</h1>
-<p class="meta">{county} · {target} · {month}</p>
-<h2>Meeting evidence conclusion</h2>
-<div class="finding"><p>{escape(conclusion["observation"])}</p>
-<p><strong>Tracker start-date review</strong></p>{tracker}<p>{escape(conclusion["timing"])}</p></div>
-{_statistics(comparison)}
-<h2>Source quotations</h2>{_source_quotes(conclusion["evidence"])}
-<h2>Retrieval methods</h2>
-<p>{result["in_scope_files"]} meeting PDFs in scope · {result["scoped_chunks"]} indexed passages</p>
-<ul>{methods}</ul>
-<details><summary>Search question</summary><p>{escape(result["query"])}</p></details>
-</main></body></html>"""
+    month = result['meeting_month'] or 'All uploaded meeting months'
+    items = [
+        _line('H1d evidence report', styles['title']),
+        _line(f'{result["county"]}  |  {target}  |  {month}', note),
+        _line('Meeting evidence conclusion', heading),
+        _line(conclusion['observation'], summary),
+        _line('Tracker start-date review', heading),
+    ]
+    if months := conclusion.get('tracker_start_months'):
+        items.append(_line(f'Tracker start month(s)  |  {", ".join(months)}', note))
+    items.extend([
+        _line(conclusion['timing'], body),
+        _line('H1d statistical results', heading),
+        _statistics(comparison, styles),
+        _line('County-level Tracker estimates use two-sided exact permutation tests. Holm adjustment covers '
+              'opening share and the two exploratory fixed-window counts.', note),
+        _line('Source quotations', heading),
+    ])
+    if not conclusion['evidence']:
+        items.append(_line('The current search returned no quotation for the automated conclusion.', body))
+    for item in conclusion['evidence']:
+        methods = ', '.join(METHODS[method] for method in item['retrieval_methods'])
+        date = item['meeting_date'] or 'Meeting date unavailable'
+        source = (f'{item["source_file"]}  |  {date}  |  page {item["page"]}, '
+                  f'excerpt starts at line {item["line_start"]}  |  {methods}')
+        items.append(KeepTogether([_line(source, styles['ref']), _line(item['quote'], styles['quote'])]))
+    items.extend([
+        _line('Retrieval scope', heading),
+        _line(f'{result["in_scope_files"]} meeting PDFs in scope  |  {result["scoped_chunks"]} indexed passages', note),
+    ])
+    for method, search in result['results'].items():
+        items.append(_line(f'{METHODS[method]}  |  {len(search["citations"])} retrieved passages', note))
+    output = BytesIO()
+    document = SimpleDocTemplate(output, title='H1d evidence report', author='ORCCA Research Workspace',
+                                 pagesize=(612, 792), leftMargin=44, rightMargin=44,
+                                 topMargin=36, bottomMargin=42, pageCompression=1)
+    document.build(items, onFirstPage=_footer, onLaterPages=_footer)
+    return output.getvalue()
