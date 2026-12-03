@@ -13,6 +13,7 @@ from .sequencing import analyse, bundle
 from . import sequencing_charts as charts
 from .sequencing_evidence import DEFAULT_QUERY, METHODS, case_query, date_cases, record_timing, search_meetings
 from .sequencing_findings import meeting_conclusion
+from .sequencing_report import h1d_report
 from .sequencing_stats import BASELINE, EXPLICIT, LATE_WINDOW, MAX_ASSIGNMENTS, statistics
 
 
@@ -87,7 +88,7 @@ def _meeting_upload():
     return files
 
 
-def _render_evidence(counties, audit, run_key, files):
+def _render_evidence(counties, audit, run_key, files, comparison):
     cases = date_cases(audit)
     flagged = sum(case['flagged_reports'] for case in cases.values())
     with st.expander('AI tools · Verify strategy dates in meeting records', expanded=True):
@@ -140,19 +141,21 @@ def _render_evidence(counties, audit, run_key, files):
             except AuditError as error:
                 st.error(str(error))
         if result:
-            _render_meeting_conclusion(result['conclusion'])
+            _render_meeting_conclusion(result['conclusion'], h1d_report(result, comparison))
         _render_runtime(timings.get(key, []))
         if result:
             _render_evidence_results(result)
 
 
-def _render_meeting_conclusion(conclusion):
+def _render_meeting_conclusion(conclusion, report):
     st.subheader('H1d conclusion from meeting evidence')
     st.write(conclusion['observation'])
     st.markdown('**Tracker start-date review**')
     if months := conclusion.get('tracker_start_months'):
         st.text(f"Tracker start month(s): {', '.join(months)}")
     st.write(conclusion['timing'])
+    st.download_button('Download readable H1d report (HTML)', report, 'h1d_evidence_report.html', 'text/html',
+                       key='h1d_readable_evidence_report')
     if conclusion['evidence']:
         with st.expander('Source quotes used in this conclusion', expanded=True):
             for item in conclusion['evidence']:
@@ -170,8 +173,14 @@ def _render_evidence_results(result):
                f"{result['indexing_seconds']:.2f} s for corpus preparation")
     if not result['in_scope_files']:
         st.info('No text-bearing PDFs in this county and meeting month. Check the upload and date filter.')
-    for tab, (method, search) in zip(st.tabs([METHODS[method] for method in result['results']]), result['results'].items()):
+    searches = result['results']
+    method_order = list(searches)
+    if searches.get('hybrid_rrf', {}).get('citations'):
+        method_order.remove('hybrid_rrf')
+        method_order.insert(0, 'hybrid_rrf')
+    for tab, method in zip(st.tabs([METHODS[method] for method in method_order]), method_order):
         with tab:
+            search = searches[method]
             if search['status'] == 'hybrid_unavailable_no_fallback':
                 st.warning('Hybrid retrieval could not run. The BM25 tab, when selected for this run, shows its own result.')
             citations = search['citations']
@@ -271,7 +280,8 @@ def render(private, *, hypothesis):
     if deployment:
         _render_h1d(meta, tables)
         _render_comparison(meta, tables)
-        _render_evidence(tables['h1d_counties'].county.tolist(), tables['h1d_slot_source_audit'], fingerprint, meetings)
+        _render_evidence(tables['h1d_counties'].county.tolist(), tables['h1d_slot_source_audit'], fingerprint, meetings,
+                         tables['h1d_statistical_comparison'])
     else:
         _render_h5(meta, tables, fingerprint)
 

@@ -225,7 +225,8 @@ def test_h1d_page_writes_a_conclusion_after_the_meeting_search(monkeypatch):
     def search(files, counties, county, month, query, backends, parse_memory, search_memory):
         evidence = dict(text='Our coalition provided online naloxone training.', source_file='source.pdf',
                         meeting_date='2021-09-23', page=3, line_start=9)
-        return dict(in_scope_files=1, scoped_chunks=1, reused_parses=0, indexed_files=1, indexing_seconds=.1,
+        return dict(county=county, meeting_month=month, query=query,
+                    in_scope_files=1, scoped_chunks=1, reused_parses=0, indexed_files=1, indexing_seconds=.1,
                     inventory=[dict(status='In scope')], results={backend: dict(
                         citations=[evidence], status='retrieved', elapsed_seconds=.1) for backend in backends})
 
@@ -233,8 +234,10 @@ def test_h1d_page_writes_a_conclusion_after_the_meeting_search(monkeypatch):
     app = AppTest.from_string("""
         import pandas as pd
         from orcca_audit import sequencing_ui as ui
+        comparison = pd.DataFrame([dict(measure='Documented starts', counties=8, rho=-.945,
+                                        p_permutation=.0018, p_holm_exact=.0054)])
         ui._render_evidence(['A'], pd.DataFrame({'date_comparison_agrees': [], 'county': [], 'slot': []}),
-                            (('tracker','tracker.xlsx','digest'),), [('source.pdf', b'pdf')])
+                            (('tracker','tracker.xlsx','digest'),), [('source.pdf', b'pdf')], comparison)
     """).run()
     assert not app.subheader
     app.button(key='h1d_find_evidence').click().run()
@@ -243,6 +246,28 @@ def test_h1d_page_writes_a_conclusion_after_the_meeting_search(monkeypatch):
     assert any('online training' in element.value for element in app.markdown)
     assert any('source.pdf' in element.value and 'page 3' in element.value for element in app.text)
     assert app.session_state.sequencing_evidence[1]['conclusion']['evidence'][0]['page'] == 3
+    assert any(button.label == 'Download readable H1d report (HTML)' for button in app.get('download_button'))
+    assert [tab.label for tab in app.tabs] == ['BM25 + vector search + reranking', 'BM25']
+
+
+def test_h1d_readable_report_uses_current_evidence_and_escapes_uploaded_text():
+    from orcca_audit.sequencing_report import h1d_report
+
+    result = dict(county='County A', meeting_month='2021-09', query='Verify <training>',
+                  review_case=dict(slot=3), in_scope_files=1, scoped_chunks=5,
+                  results={'hybrid_rrf': {'citations': [{}]}},
+                  conclusion=dict(observation='OEND <training> took place.', timing='Start month unresolved.',
+                                  tracker_start_months=['2020-09'], evidence=[dict(
+                                      retrieval_methods=['hybrid_rrf'], meeting_date='2021-09-23',
+                                      kind='Delivery reported', source_file='minutes <draft>.pdf', page=14,
+                                      line_start=27, quote='The program provided <training>.')]))
+    comparison = pd.DataFrame([dict(measure='Documented starts', counties=8, rho=-.945,
+                                    p_permutation=.0018, p_holm_exact=.0054)])
+    report = h1d_report(result, comparison)
+    assert 'County A · Strategy 3 · 2021-09' in report
+    assert '0.0054' in report and 'Start month unresolved.' in report
+    assert 'page 14' in report and 'minutes &lt;draft&gt;.pdf' in report
+    assert '<training>' not in report and 'The program provided &lt;training&gt;.' in report
 
 
 def test_h1d_comparisons_recompute_for_changed_measurements():
