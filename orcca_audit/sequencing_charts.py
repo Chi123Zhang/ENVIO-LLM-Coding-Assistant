@@ -103,9 +103,9 @@ def runtime(data):
     steps = data.step.unique().tolist()
     for run, color in (('First measured run', OCHRE), ('Repeat in this session', TEAL)):
         shown = data.loc[data.run.eq(run) & data.seconds.gt(0)]
-        positions = shown.step.map(steps.index) + (.11 if run.startswith('First') else -.11)
         if shown.empty:
             continue
+        positions = shown.step.map(steps.index) + (.11 if run.startswith('First') else -.11)
         ax.scatter(shown.seconds, positions, color=color, s=41, linewidth=.55, edgecolor='white', label=run, zorder=3)
         for seconds, y in zip(shown.seconds, positions):
             value = f'{seconds:.3f}' if seconds < 1 else f'{seconds:.1f}'

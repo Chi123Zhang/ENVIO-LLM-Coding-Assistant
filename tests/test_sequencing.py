@@ -209,6 +209,7 @@ def test_h1d_comparisons_recompute_for_changed_measurements():
 
 
 def test_h1d_timing_does_not_pair_measurements_across_inputs():
+    from orcca_audit.sequencing_charts import runtime
     from orcca_audit.sequencing_evidence import record_timing
 
     initial = dict(indexing_seconds=7, reused_parses=0, indexed_files=2,
@@ -217,6 +218,7 @@ def test_h1d_timing_does_not_pair_measurements_across_inputs():
                   results={'bm25': dict(elapsed_seconds=.002, citations=['evidence'], memory_reused=True)})
     history = {}
     record_timing(history, 'original', initial)
+    assert runtime(pd.DataFrame(history['original'])).startswith(b'\x89PNG')
     record_timing(history, 'original', repeat)
     record_timing(history, 'new inputs', initial)
     assert [row['seconds'] for row in history['original']] == [7, 1, .1, .002]
