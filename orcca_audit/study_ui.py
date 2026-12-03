@@ -66,7 +66,7 @@ def render_search(project):
 def render():
     from .workflow_ui import navigation, project_header, render_review, update_input, retained_inputs
     st.title('H3 Study Workspace')
-    st.caption('Workflow release: 2026-12-03 · Independent H1d and H5 workspaces')
+    st.caption('Workflow release: 2026-12-03 · Automatic H3 results and source evidence')
     st.caption('Prepare the H3 mediation analysis and review its original sources.')
     navigation()
     st.sidebar.page_link('pages/01_ORCCA_Research_Audit.py',label='Current data review')
@@ -76,9 +76,8 @@ def render():
     a.markdown('**1 · Coalition process (X)**');a.caption('One defined exposure, source and applicable time')
     b.markdown('**2 · EBP implementation / reach (M)**');b.caption('A validated intermediate measure from the Tracker or reach data')
     c.markdown('**3 · Later overdose outcome (Y)**');c.caption('A later, consistently defined outcome and confounders')
-    st.info('To run the current attendance pathway, open H3 source reconstruction: upload the three original '
-            'tables, add the dictionary and attendance CSVs, then retrieve supporting meeting evidence. '
-            'Project inputs below is the separate Tracker review workflow.')
+    st.info('Open H3 source reconstruction and upload the original tables, dictionary and attendance CSVs. '
+            'H3 results appear automatically. Add meeting or interview files to see source-backed evidence answers.')
     private=private_uploads_allowed()
     st.caption('Private session: research uploads stay in this server session; external generation is disabled.' if private else 'Public practice: synthetic data only. Research uploads and external generation are disabled.')
     from .research_plan_ui import render as render_question
