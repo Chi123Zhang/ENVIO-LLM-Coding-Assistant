@@ -5,7 +5,7 @@ from io import BytesIO
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch, Rectangle
 from matplotlib.lines import Line2D
-from matplotlib.ticker import PercentFormatter
+from matplotlib.ticker import FuncFormatter, MaxNLocator, PercentFormatter
 import numpy as np
 
 
@@ -55,7 +55,12 @@ def pathway(coverage, paths):
     usable = paths[['ratio', 'low', 'high']].to_numpy(dtype=float, na_value=np.nan)
     limits = usable[np.isfinite(usable) & (usable > 0)]
     center_low, center_high = (min(1., limits.min()), max(1., limits.max())) if limits.size else (.7, 1.4)
-    estimates.set(xscale='log', xlim=(center_low / 1.07, center_high * 1.07))
+    if center_high / center_low >= 4:
+        estimates.set_xscale('log')
+        estimates.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f'{value:g}'))
+    else:
+        estimates.xaxis.set_major_locator(MaxNLocator(nbins=6))
+    estimates.set_xlim(center_low / 1.07, center_high * 1.07)
     for row, (ratio, low, high) in enumerate(usable):
         if np.isfinite(ratio) and ratio > 0:
             estimates.plot(ratio, row, 'o', color=TEAL, zorder=3)
