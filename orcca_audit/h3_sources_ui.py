@@ -21,6 +21,8 @@ def synthetic_sources():
 
 
 def clear_sources():
+    for key in ['h3_rank_result','h3_rank_evidence_result','h3_rank_query_cache','h3_rank_parse_cache','h3_auto_failure']:
+        st.session_state.pop(key,None)
     st.session_state.pop('h3_count_mediators', None)
     for key in ['h3_support_corpus','h3_support_search','h3_support_parse_memory',
                 'h3_meeting_parse_memory','h3_query_memory','h3_generation_memory','h3_evidence_sensitivity']:
@@ -60,6 +62,7 @@ def render(private):
     route = st.radio('Source reconstruction data', options, key='h3_sources_route')
     synthetic = route == options[0]
     full_demo=False
+    support, mapping = [], b''
     if synthetic:
         st.info('All files and values in this demonstration are synthetic.')
         scenario=st.selectbox('Synthetic source scenario',
@@ -103,11 +106,13 @@ def render(private):
         uploads = st.file_uploader('Original attendance records', type=['csv'], accept_multiple_files=True,
                                    key='h3_sources_attendance' + epoch)
         attendance = [(file.name, file.getvalue()) for file in uploads]
-        st.caption('Next: rebuild the structured inputs. The separate RAG evidence upload appears below '
-                   'after reconstruction, so retrieval targets the gaps in these files.')
+        st.caption('When all required files are present, H3 rebuilds the data and displays results automatically. '
+                   'Supporting files update the evidence answers for the same analysis.')
         a, b = st.columns(2)
         start = a.text_input('Outcome start month (YYYY-MM)', '2021-02', key='h3_sources_start')
         end = b.text_input('Outcome end month (YYYY-MM)', '2022-06', key='h3_sources_end')
+        from .h3_rank_ui import uploads
+        support, mapping = uploads(epoch)
     if not synthetic and 'monthly' in files and st.checkbox(
             'Use the entire supplied CDC period', value=True, key='h3_sources_full_period'):
         try:
@@ -178,19 +183,27 @@ def render(private):
         render_sites(files, fingerprint)
     else:
         st.session_state.pop('site_retrospective', None)
-    if st.button('Rebuild H3 from source files', disabled=not ready, key='h3_sources_run'):
+    rebuild_clicked = st.button('Rebuild H3 from source files', disabled=not ready, key='h3_sources_run')
+    automatic = private and not synthetic and ready and not stored and st.session_state.get('h3_auto_failure')!=fingerprint
+    if rebuild_clicked or automatic:
         st.session_state.pop('h3_source_report', None)
         st.session_state.pop('h3_source_analysis', None)
+        st.session_state.pop('h3_rank_result', None)
         stored = None
         try:
             with st.spinner('Checking definitions and aligning source records…'):
                 result = rebuild(files, attendance, start, end, synthetic=synthetic)
             stored = (fingerprint, result)
             st.session_state['h3_source_report'] = stored
+            st.session_state.pop('h3_auto_failure',None)
         except (AuditError, ValueError, KeyError, TypeError) as error:
+            st.session_state['h3_auto_failure'] = fingerprint
             st.error('Source reconstruction failed. ' + str(error))
     if stored:
         metadata, coverage, archive = stored[1]
+        if private and not synthetic:
+            from .h3_rank_ui import render as render_rank
+            render_rank(archive,files['tracker'],files['dictionary'],fingerprint,support,mapping)
         st.write(f"**{metadata['county_months']} county-months across {metadata['counties']} counties.**")
         st.dataframe(coverage.rename(columns=LABELS), hide_index=True, width='stretch')
         st.caption('Coverage is counted separately for each strategy menu. Unreported Tracker months, unresolved status '

@@ -68,6 +68,7 @@ def test_replaced_or_removed_uploads_hide_previous_report(monkeypatch):
         render(True)
     files, attendance = demo_sources()
     uploads = {}
+    upload_keys = set()
 
     def file(pair):
         stream = BytesIO(pair[1])
@@ -75,6 +76,7 @@ def test_replaced_or_removed_uploads_hide_previous_report(monkeypatch):
         return stream
 
     def upload(label, *, key, **kwargs):
+        upload_keys.add(key)
         return uploads.get(key, [] if kwargs.get('accept_multiple_files') else None)
 
     monkeypatch.setattr(st, 'file_uploader', upload)
@@ -85,13 +87,18 @@ def test_replaced_or_removed_uploads_hide_previous_report(monkeypatch):
     uploads['h3_sources_attendance0'] = [file(pair) for pair in attendance]
     at.text_input(key='h3_sources_start').set_value('2024-03')
     at.text_input(key='h3_sources_end').set_value('2024-05')
-    at.run().button(key='h3_sources_run').click().run()
+    at.run()
     assert not at.exception
     assert any(x.key == 'h3_sources_download' for x in at.get('download_button'))
-    uploads['h3_sources_annual0'] = file(('changed.xls', files['annual'][1] + b'\n'))
+    assert 'h3_rank_support_0' in upload_keys
+    first = at.session_state['h3_source_report'][0]
+    uploads['h3_sources_annual0'] = file(('changed.csv', files['annual'][1] + b'\n'))
     at.run()
-    assert not any(x.key == 'h3_sources_download' for x in at.get('download_button'))
+    assert at.session_state['h3_source_report'][0] != first
+    assert next(row['file'] for row in at.session_state['h3_source_report'][1][0]['inputs']
+                if row['role']=='annual') == 'changed.csv'
     uploads.pop('h3_sources_annual0')
     at.run()
     assert at.button(key='h3_sources_run').disabled
+    assert not any(x.key == 'h3_sources_download' for x in at.get('download_button'))
     assert not at.exception
