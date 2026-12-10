@@ -8,9 +8,10 @@ H3 = 'H3 study preparation'
 LEGACY = 'Legacy data audit'
 H1D = 'H1d strategy deployment'
 H5 = 'H5 mortality outcomes'
+H2B = 'H2b non-opioid overdose'
 MAIN = 'pages/04_ORCCA_Workflow.py'
-PAGES = {H1D: 'pages/05_ORCCA_H1d.py', H5: 'pages/06_ORCCA_H5.py'}
-OPTIONS = (H3, LEGACY, H1D, H5)
+PAGES = {H1D: 'pages/05_ORCCA_H1d.py', H5: 'pages/06_ORCCA_H5.py', H2B: 'pages/07_ORCCA_H2b.py'}
+OPTIONS = (H3, LEGACY, H1D, H5, H2B)
 
 
 def select_workspace(active=None):

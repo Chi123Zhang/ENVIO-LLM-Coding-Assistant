@@ -98,25 +98,32 @@ def fit(data, menu='OEND'):
     if any(np.linalg.matrix_rank(x) != x.shape[1] or len(data) <= x.shape[1] for x in [first, second]):
         raise ValueError('Insufficient within-county/time variation.')
     a = np.linalg.lstsq(first, mediator, rcond=None)[0][-1]
-    lo = data.y_lo.to_numpy(dtype=int)
-    hi = data.y_hi.to_numpy(dtype=int)
-    counts = np.arange(hi.max() + 1)
-    valid = (counts >= lo[:, None]) & (counts <= hi[:, None])
-    offset = np.log(data.population.to_numpy() / 100_000)
+    b = fit_interval_poisson(second, data.y_lo, data.y_hi, data.population)[-1]
+    return np.array([a, b, a * b])
+
+
+def fit_interval_poisson(design, lower, upper, population):
+    lo, hi = np.asarray(lower, dtype=int), np.asarray(upper, dtype=int)
+    counts = lo[:, None] + np.arange((hi - lo).max() + 1)
+    valid = counts <= hi[:, None]
+    log_factorials = gammaln(counts + 1)
+    offset = np.log(np.asarray(population) / 100_000)
 
     def objective(beta):
-        eta = second @ beta + offset
+        eta = design @ beta + offset
+        if np.any(eta > 700):
+            return np.inf, np.full(design.shape[1], np.nan)
         mu = np.exp(eta)
-        scores = np.where(valid, eta[:, None] * counts - mu[:, None] - gammaln(counts + 1), -np.inf)
+        scores = np.where(valid, eta[:, None] * counts - mu[:, None] - log_factorials, -np.inf)
         logprob = logsumexp(scores, axis=1)
-        expected = np.exp(scores - logprob[:, None]) @ counts
-        return -logprob.sum(), second.T @ (mu - expected)
+        expected = (np.exp(scores - logprob[:, None]) * counts).sum(axis=1)
+        return -logprob.sum(), design.T @ (mu - expected)
 
-    opt = polish_minimum(objective, np.zeros(second.shape[1]), jac=True, method='BFGS', options={'gtol': 1e-7})
-    if not np.isfinite(opt.x).all() or np.max(np.abs(opt.jac)) > 1e-5 or np.max(np.abs(opt.x)) > 20:
+    opt = polish_minimum(objective, np.zeros(design.shape[1]), jac=True, method='BFGS', options={'gtol': 1e-7})
+    if (not np.isfinite(opt.x).all() or not np.isfinite(opt.jac).all()
+            or np.max(np.abs(opt.jac)) > 1e-5 or np.max(np.abs(opt.x)) > 20):
         raise ValueError('Count model did not converge to a stable finite solution.')
-    b = opt.x[-1]
-    return np.array([a, b, a * b])
+    return opt.x
 
 
 def analyse(panel, draws=DRAWS):
