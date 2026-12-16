@@ -14,6 +14,17 @@ PAGES = {H1D: 'pages/05_ORCCA_H1d.py', H5: 'pages/06_ORCCA_H5.py', H2B: 'pages/0
 OPTIONS = (H3, LEGACY, H1D, H5, H2B)
 
 
+def render_sidebar():
+    for path, label in (
+        ('app.py', 'Document Coding'),
+        (MAIN, 'ORCCA Workflow'),
+        (PAGES[H1D], 'ORCCA H1d'),
+        (PAGES[H5], 'ORCCA H5'),
+        (PAGES[H2B], 'ORCCA H2b'),
+    ):
+        st.sidebar.page_link(path, label=label)
+
+
 def select_workspace(active=None):
     current = active or st.session_state.get('workflow_workspace', H3)
     if current not in OPTIONS:

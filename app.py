@@ -35,8 +35,8 @@ st.title("ORCCA Research Assistant")
 st.caption("Data review and source-linked evidence for ORCCA research. Start with the H3 study workflow.")
 st.page_link("pages/04_ORCCA_Workflow.py", label="Open H3 study workflow")
 st.subheader("Document Coding (optional)")
-st.sidebar.page_link("app.py", label="Document Coding")
-st.sidebar.page_link("pages/01_ORCCA_Research_Audit.py", label="ORCCA Research Audit")
+from orcca_audit.workspace_navigation import render_sidebar
+render_sidebar()
 st.sidebar.caption("Document coding: authorized materials only. Do not upload ORCCA research files to this public page.")
 
 

@@ -28,14 +28,11 @@ def _evidence(doc):
 def render():
     st.title("ORCCA Research Findings")
     st.caption("Findings from the supplied materials, with evidence and open questions.")
-    st.sidebar.page_link("app.py", label="Document Coding")
-    st.sidebar.page_link("pages/01_ORCCA_Research_Audit.py", label="Data audit")
-    st.sidebar.page_link("pages/02_ORCCA_Research_Findings.py", label="Research findings")
-    st.sidebar.page_link("pages/03_ORCCA_Evidence_Completion.py", label="Evidence completion")
     private = private_uploads_allowed()
     from .workflow import current_project, findings_for_export
-    from .workflow_ui import navigation, project_header, render_review
-    navigation()
+    from .workflow_ui import project_header, render_review
+    from .workspace_navigation import render_sidebar
+    render_sidebar()
     project = current_project(st.session_state, private)
     use_current = False
     if st.session_state.get("workflow_active"):

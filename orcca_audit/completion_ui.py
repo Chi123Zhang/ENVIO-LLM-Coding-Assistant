@@ -56,15 +56,12 @@ def template_zip():
 def render():
     st.title("ORCCA Evidence Completion")
     st.caption("Review missing fields, inspect evidence, and export approved changes.")
-    st.sidebar.page_link("app.py", label="Document Coding")
-    st.sidebar.page_link("pages/02_ORCCA_Research_Findings.py", label="Research findings")
-    st.sidebar.page_link("pages/01_ORCCA_Research_Audit.py", label="Data audit")
-    st.sidebar.page_link("pages/03_ORCCA_Evidence_Completion.py", label="Evidence completion")
     st.warning("Original fields are preserved. Source-based changes and statistical scenarios are kept separate. Suppressed death counts are not filled, and H2a is not refitted.")
     private = private_uploads_allowed()
     from .workflow import current_project, apply_completion
-    from .workflow_ui import navigation, project_header
-    navigation()
+    from .workflow_ui import project_header
+    from .workspace_navigation import render_sidebar
+    render_sidebar()
     project = current_project(st.session_state, private)
     if st.session_state.get("workflow_active") and not project:
         st.warning("No current project inputs. Reload them in Workflow; sample completion data are not substituted.")
