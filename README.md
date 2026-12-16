@@ -1,613 +1,102 @@
-# ORCCA Research Assistant
+# ENVIO LLM Coding Assistant and ORCCA Research Workspace
 
-Current focus: a question-first ORCCA research workspace. Define a question, inspect source requirements, retrieve evidence, review candidates and export versioned findings. Public demonstrations use synthetic data only.
+One Streamlit application supports two public health research workflows. **ENVIO** processes qualitative interviews and compares model-assigned codes with human annotations. **ORCCA** reconstructs county-level implementation measures, checks their source records, and runs exploratory analyses of implementation and overdose mortality.
 
-Start with [ORCCA Workflow](https://expression-4wfrtnmolvi6ksdsst2h3c.streamlit.app/ORCCA_Workflow). Read the [workflow guide](docs/QUESTION_FIRST_WORKFLOW.md) and [local-model demonstration notes](docs/LOCAL_MODEL_DEMO.md). The original document-coding tools remain available; the historical project description follows below.
+## Start here
 
-A retrieval-grounded qualitative analysis framework for transcript coding, implementation-science synthesis, and stakeholder-adaptive evidence organization using Large Language Models (LLMs).
+| Workspace | What you can do on the public site | Open |
+| --- | --- | --- |
+| **ENVIO** | Explore the coding, question answering, and summary interface. Hosted OpenAI calls are disabled. | [ENVIO](https://expression-4wfrtnmolvi6ksdsst2h3c.streamlit.app/) |
+| **ORCCA Workflow · H3** | Load the supplied synthetic project, inspect data coverage, retrieve source evidence, and export a review. | [H3 Workflow](https://expression-4wfrtnmolvi6ksdsst2h3c.streamlit.app/ORCCA_Workflow) |
+| **ORCCA H1d** | Upload compatible Tracker and REDCap workbooks. Add meeting PDFs to search for dated implementation evidence. | [H1d](https://expression-4wfrtnmolvi6ksdsst2h3c.streamlit.app/ORCCA_H1d) |
+| **ORCCA H5** | Upload the Tracker, dictionary, and CDC mortality tables for annual and monthly comparisons. | [H5](https://expression-4wfrtnmolvi6ksdsst2h3c.streamlit.app/ORCCA_H5) |
+| **ORCCA H2b** | Run the synthetic county-month example and download the results. | [H2b](https://expression-4wfrtnmolvi6ksdsst2h3c.streamlit.app/ORCCA_H2b) |
 
----
+Use files you are authorized to process on the public site. The H1d and H5 pages retain files and calculated outputs in the current Streamlit session. Original-source uploads for H3 and H2b require an authorized research environment. Download the reports you need before ending the session.
 
-# Overview
+## ENVIO · Qualitative coding and evaluation
 
-The ENVIO LLM Coding Assistant is a research-oriented qualitative analysis system developed within the AI for Social Good and Society (AI4SGS) and ENVIO research environment at Columbia University.
+ENVIO was developed in Columbia University's Social Intervention Group and AI for Social Good and Society research environment. Its codebook covers environmental barriers, social support, healthcare access, stigma, and mental health in implementation-science interviews.
 
-The project investigates how retrieval-grounded LLM systems can support qualitative social science workflows through:
+### From transcript to coded segments
 
-- human-aligned transcript coding
-- contextual retrieval augmentation (RAG)
-- structured evaluation
-- cross-interview thematic synthesis
-- stakeholder-adaptive explanation generation
+1. **Prepare the source.** Upload a text-bearing PDF, DOCX, or TXT file. A human-coded CSV can supply the reference segments for a matched comparison.
+2. **Run coding.** The application sends five segments per coding batch. With contextual retrieval enabled, the search query uses the preceding, current, and following batches when available. BM25 and FAISS dense search provide candidates for cross-encoder reranking. The default embedding and reranking models are `all-MiniLM-L6-v2` and `ms-marco-MiniLM-L-6-v2`.
+3. **Review and export.** Inspect the segment-level codes and rationales. With aligned human labels, compare category-level F1 and Cohen's κ and run a paired RAG versus no-RAG comparison. The coding workflow exports JSON, CSV, PDF, and a ZIP archive. Optional LDA topic modeling supports exploratory synthesis.
 
-Rather than functioning as a simple GPT wrapper or transcript summarizer, the framework operationalizes qualitative coding into a reproducible and context-aware workflow.
+Question answering and summarization use the retrieval corpus and provide source citations. The expression layer can organize answers for general, program management, engineering, or business readers. Evaluate the evidence behind an answer and the way it is presented as separate parts of the workflow.
 
-The system was designed for implementation-science and public health transcript analysis involving themes such as:
+### Reported benchmark
 
-- healthcare access
-- social support
-- stigma
-- staffing barriers
-- organizational coordination
-- correctional health workflows
-- substance use intervention
+The paired pilot used 79 human-coded segments from one interview. Values below are macro averages across the five codes. [Aggregate benchmark CSV](evaluation/llm_vs_human/rag_vs_no_rag_macro_comparison.csv)
 
-The broader goal of the project is not to replace qualitative researchers, but to support evidence organization, coding consistency, and scalable thematic synthesis while preserving transcript grounding.
+| Coding condition | Macro F1 | Macro Cohen's κ |
+| --- | ---: | ---: |
+| No RAG | 0.5446 | 0.4585 |
+| RAG | 0.5961 | 0.5090 |
+| Absolute change | +0.0515 | +0.0505 |
 
----
+These are descriptive differences on a single interview against its reference annotations. Generalization across interviews and coders requires a larger evaluation with independent annotations. Multi-interview thematic synthesis was a separate exploratory exercise.
 
-# Research Context
+## ORCCA · Implementation and overdose outcomes
 
-This project was developed within the Social Intervention Group (SIG) and AI for Social Good and Society (AI4SGS) research environment at Columbia University.
+The ORCCA workspace applies the Opioid-overdose Reduction Continuum of Care Approach from the HEALing Communities Study. The Tracker distinguishes overdose education and naloxone distribution (OEND), medications for opioid use disorder (MOUD), and safer prescribing. The application reads version-specific REDCap definitions before deriving county and county-month measures. [ORCCA study methods](https://pubmed.ncbi.nlm.nih.gov/33091842/)
 
-The interview materials used in this project were derived from de-identified ENVIO qualitative interview data associated with implementation-science and public health workflow analysis.
+### Analysis modules and inputs
 
-The framework is intended to support:
+| Module | Input files | Analysis and outputs |
+| --- | --- | --- |
+| **H1d · Rollout timing** | Tracker, REDCap dictionary, and optional county- and date-labelled meeting PDFs | Compares the share of OEND strategies started early, time to 90% of peak deployment, and documented starts after approval. Provides county-level Spearman correlations, exact permutation tests for supported sample sizes, Holm adjustment for the exploratory endpoints, and downloadable figures. Meeting search provides page-linked evidence for start-date review. |
+| **H3 · Attendance, implementation, and mortality** | Tracker, dictionary, CDC annual and monthly tables, attendance CSVs, and optional supporting documents | Aligns counties to action-plan approval. The rank analysis relates attendance in months 1–3, new OEND starts in months 4–6, and death counts in months 7–9. It reports first-link sensitivity to attendance estimates and feasible mortality ranks under count suppression. Separate county-month models estimate exploratory indirect associations from observed attendance. |
+| **H5 · Mortality by early rollout** | Tracker, dictionary, and CDC annual table. Add the monthly table for the monthly model. | Compares annual mortality rate changes and estimates the difference in post-approval changes between early-start groups. The monthly negative binomial model uses a population offset, county effects, a background trend, and count intervals with annual constraints. Outputs include rate ratios, uncertainty intervals, p-values, and window and county sensitivity checks. |
+| **H2b · Fatal overdoses with no recorded opioid involvement** | Tracker, dictionary, and a county-month outcome CSV containing lower and upper death-count bounds and population | Relates active strategies in the previous calendar month to the defined outcome with interval Poisson regression, county effects, and a calendar trend. Reports an estimated rate ratio and approximate delete-one-county jackknife uncertainty. |
 
-- qualitative transcript analysis
-- implementation-science research
-- HIV and public health intervention studies
-- coding reproducibility analysis
-- LLM-human alignment research
-- adaptive evidence synthesis
+For original-source work, use the Tracker workbook with `orcca_tracker_v2` and `Sheet1`, and the REDCap workbook with `ORCCAT_DD`. The mortality reader accepts compatible UTF-8 CSV/TSV or XLSX exports, including tab-delimited CDC exports saved with an `.xls` extension. Check the source query, endpoint definition, population denominator, and suppression rules before interpreting estimates. [H3 input roles](docs/H3_INPUT_ROLES.md) · [H2b input schema](orcca_audit/h2b.py)
 
-The system is designed for research support only and is not intended for participant-level decision-making or automated intervention assignment.
+### Evidence retrieval and review
 
----
+- **Keep provenance with each result.** Workbook checks retain source rows and field references. Text retrieval returns supporting passages with page or line locations and input hashes where available.
+- **Use retrieval to investigate discrepancies.** BM25 and hybrid search rank source passages. In H1d, repeated queries can reuse PDF parses and search results within the session. The timing figure measures that reuse.
+- **Separate observed values, estimates, and corrections.** Suppressed counts enter supported analyses as intervals. Attendance estimates are flagged as a sensitivity analysis. An accepted source-based correction requires an explicit review decision.
 
-# Main Contributions
+The **Data review**, **Evidence and completion**, and **Findings and review** tabs in Workflow link to the supporting review pages. The separately dated public audit compared 136 county-month rows with supplied mortality sources and flagged 64 exposure checks for review under a candidate implementation rule. These figures describe data reconciliation. Interpret the current hypothesis analyses as exploratory associations. [Public audit record](docs/PUBLIC_RESEARCH_SUMMARY.md)
 
-## Human-Referenced Qualitative Coding
+## Run and verify locally
 
-The system aligns LLM-generated coding outputs with manually coded transcript segments for structured evaluation.
+CI uses Python 3.12. Install the dependencies and launch Streamlit from the repository root.
 
-Supported evaluation metrics include:
-
-- Macro F1
-- Cohen’s Kappa
-- category-level agreement
-- RAG vs No-RAG comparison
-
----
-
-## Retrieval-Grounded Coding Refinement
-
-Instead of coding isolated transcript segments independently, the framework performs retrieval-grounded refinement using contextual transcript windows.
-
-The latest production pipeline uses:
-
-```text
-previous batch
-+ current batch
-+ next batch
-```
-
-to improve semantic grounding for contextually ambiguous categories.
-
----
-
-## Batch-Consistent Coding
-
-The production pipeline performs coding in transcript batches rather than isolated sentence-level prompting.
-
-Current configuration:
-
-```python
-BATCH_SIZE = 5
-```
-
-This improves:
-
-- coding consistency
-- semantic continuity
-- transcript coherence
-- contextual stability
-
----
-
-## Stakeholder-Adaptive Evidence Synthesis
-
-The framework includes a stakeholder-adaptive synthesis layer capable of generating different implementation-oriented interpretations using the same retrieved evidence.
-
-Supported perspectives currently include:
-
-- General / Researcher
-- Program Manager
-- Engineer
-- Business-oriented
-
-The synthesis layer modifies:
-
-- explanation structure
-- implementation framing
-- workflow emphasis
-- organizational abstraction
-
-while preserving the same underlying transcript evidence.
-
-This transforms the system from a simple coding pipeline into a retrieval-grounded qualitative reasoning framework.
-
----
-
-# System Architecture
-
-```text
-Transcript Files
-        ↓
-Chunking / Human Alignment
-        ↓
-Batch LLM Coding
-        ↓
-BM25 + Dense Retrieval
-        ↓
-Cross-Encoder Reranking
-        ↓
-Contextual RAG Refinement
-        ↓
-Structured Outputs
-   ├── Human Comparison
-   ├── Thematic Synthesis
-   └── Stakeholder-Adaptive Outputs
-           ├── General
-           ├── Program Manager
-           └── Engineer
-```
-
-The framework separates:
-
-- retrieval,
-- coding,
-- and explanation synthesis
-
-into distinct stages.
-
-Retrieval preserves transcript grounding, while the synthesis layer adapts organization and interpretation to stakeholder needs.
-
----
-
-# Core Features
-
-- Human-aligned transcript segmentation
-- Batch qualitative coding
-- Retrieval-grounded refinement
-- BM25 + dense retrieval
-- Cross-encoder reranking
-- RAG vs No-RAG comparison
-- Human agreement evaluation
-- Multi-interview thematic synthesis
-- Stakeholder-adaptive explanation generation
-- Topic modeling (LDA)
-- CSV / JSON / ZIP export
-- Heatmap generation
-- Streamlit interactive interface
-
----
-
-# Retrieval Architecture
-
-The retrieval pipeline combines:
-
-- BM25 lexical retrieval
-- dense semantic retrieval
-- cross-encoder reranking
-
-to support transcript-local contextual reasoning.
-
----
-
-## Dense Retrieval
-
-Semantic retrieval uses:
-
-```text
-sentence-transformers/all-MiniLM-L6-v2
-```
-
-with FAISS indexing.
-
-This allows the framework to identify semantically related transcript regions even when participants use different wording.
-
----
-
-## Cross-Encoder Reranking
-
-Candidate retrieval windows are reranked using:
-
-```text
-cross-encoder/ms-marco-MiniLM-L-6-v2
-```
-
-before refinement.
-
-This improves retrieval precision and contextual relevance.
-
----
-
-## Retrieval Parameters
-
-| Parameter | Value |
-|---|---|
-| Chunk size | 220 words |
-| Chunk overlap | 50 words |
-| BM25 top-k | 12 |
-| Dense retrieval top-k | 12 |
-| Final reranked top-k | 8 |
-
----
-
-# Experimental Results
-
-## Benchmark Evaluation
-
-Formal quantitative evaluation was conducted on a manually aligned benchmark interview containing 79 human-coded transcript segments.
-
-The evaluation compared:
-
-- baseline No-RAG coding
-- retrieval-grounded refinement
-- human annotation agreement
-
----
-
-## Macro-Level Results
-
-| Setting | Macro F1 | Macro Cohen’s Kappa |
-|---|---|---|
-| No-RAG | 0.5446 | 0.4585 |
-| Retrieval-Grounded RAG | 0.5961 | 0.5090 |
-
----
-
-## Improvements from Retrieval Grounding
-
-| Metric | Improvement |
-|---|---|
-| Macro F1 | +0.0515 |
-| Macro Cohen’s Kappa | +0.0505 |
-
-The improvements were modest but directionally consistent across both metrics.
-
----
-
-## Per-Category Agreement Results
-
-| Code | Cohen’s Kappa | F1 | Human Positive | LLM Positive |
-|---|---|---|---|---|
-| environmental_barrier | 0.3517 | 0.4167 | 19 | 5 |
-| healthcare_access | 0.3724 | 0.5660 | 19 | 34 |
-| mental_health | 0.5741 | 0.6000 | 6 | 4 |
-| social_support | 0.4034 | 0.5405 | 21 | 16 |
-| stigma | 0.8433 | 0.8571 | 7 | 7 |
-
----
-
-# Interpretation of Results
-
-The results suggest that retrieval grounding is particularly useful for semantically distributed qualitative categories.
-
-The strongest retrieval-related improvements were observed for:
-
-- healthcare_access
-- social_support
-- environmental_barrier
-
-These categories often depended on contextual interpretation across neighboring transcript segments rather than isolated sentence-level semantics.
-
-The highest agreement was observed for:
-
-- stigma
-- mental_health
-
-suggesting that explicit semantic categories are easier for both human coders and LLM-based systems to identify consistently.
-
-Importantly, the project does not claim that retrieval universally improves qualitative coding.
-
-Instead, the findings suggest that:
-
-- human-aligned segmentation,
-- contextual retrieval,
-- batch-consistent coding,
-- and structured evaluation
-
-collectively improve the reproducibility and interpretability of LLM-assisted qualitative workflows.
-
----
-
-# Multi-Interview Thematic Synthesis
-
-Beyond benchmark evaluation, the framework was extended to support retrieval-grounded thematic synthesis across multiple implementation-science interviews.
-
-The synthesis corpus included:
-
-- `002S Qual Interview Including Costing 2025-06-16.pdf`
-- `003S Officer and Progr Dir Qual Interview 2025-05-14 Part 1.pdf`
-- `003S Qual Interview 2025-05-14 Part 2.pdf`
-- `005S Qual Interview 2025-05-14 Part 1.pdf`
-- `005S Qual Interview 2025-05-14 Part 2.pdf`
-
-These files were used for:
-
-- cross-interview retrieval
-- thematic aggregation
-- implementation-science synthesis
-- stakeholder-adaptive explanation generation
-
-They were not included in quantitative benchmark metric computation.
-
----
-
-# Representative Themes Identified
-
-The retrieval-grounded synthesis pipeline identified recurring themes involving:
-
-- healthcare access
-- staffing limitations
-- organizational barriers
-- telehealth
-- transportation constraints
-- support systems
-- educational resources
-- stigma reduction
-
-The multi-interview corpus substantially improved:
-
-- thematic diversity
-- retrieval realism
-- implementation-science coverage
-- workflow complexity
-
-relative to single-transcript evaluation.
-
----
-
-# Recommended Workflow
-
-## Step 1 — Upload Transcripts
-
-Upload one or more qualitative interview transcripts in:
-
-- PDF
-- DOCX
-- TXT
-
-format.
-
-Optional:
-
-- upload human-coded CSV for benchmark evaluation.
-
----
-
-## Step 2 — Run Initial Coding
-
-The system performs:
-
-- transcript segmentation
-- batch coding
-- initial qualitative labeling
-
-Outputs include:
-
-- coded CSVs
-- coding summaries
-- JSON outputs
-
----
-
-## Step 3 — Retrieval-Grounded Refinement
-
-Enable contextual retrieval refinement.
-
-The system retrieves neighboring transcript evidence and performs contextual code revision.
-
-This stage improves semantic grounding and transcript continuity.
-
----
-
-## Step 4 — Human Comparison Evaluation
-
-If a human-coded CSV is uploaded, the framework computes:
-
-- Macro F1
-- Cohen’s Kappa
-- category-level agreement
-- RAG vs No-RAG comparison
-
-Outputs include:
-
-- evaluation CSVs
-- heatmaps
-- ZIP exports
-
----
-
-## Step 5 — Multi-Interview Synthesis
-
-Merge multiple transcript files to perform:
-
-- thematic aggregation
-- implementation-science synthesis
-- cross-interview retrieval
-
-This stage is designed for exploratory qualitative analysis rather than benchmark evaluation.
-
----
-
-## Step 6 — Stakeholder-Adaptive Synthesis
-
-Generate implementation-oriented summaries for different stakeholder perspectives:
-
-- General
-- Program Manager
-- Engineer
-- Business-oriented
-
-The same evidence is reorganized differently depending on operational context and interpretive needs.
-
----
-
-# Repository Structure
-
-```text
-app.py
-Main Streamlit orchestration layer.
-
-rag_system.py
-Retrieval pipeline and contextual refinement logic.
-
-llm_batch_coding.py
-Batch coding and evaluation pipeline.
-
-expression_layer.py
-Stakeholder-adaptive synthesis generation.
-
-query_orchestrator.py
-Workflow routing and orchestration.
-
-background_memory.py
-Profile and adaptive reasoning support.
-
-outputs/
-Generated CSVs, JSON outputs, heatmaps, ZIP exports.
-
-data/
-Transcript and benchmark storage.
-```
-
----
-
-# Installation
-
-## Clone Repository
-
-```bash
-git clone https://github.com/Chi123Zhang/ENVIO-LLM-Coding-Assistant
-
+```sh
+git clone https://github.com/Chi123Zhang/ENVIO-LLM-Coding-Assistant.git
 cd ENVIO-LLM-Coding-Assistant
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
----
+For a local ENVIO run, set `OPENAI_API_KEY` in the server environment before starting the app. Check that your material is authorized for processing by the configured provider. BM25 search and ORCCA's statistical workflows run without an OpenAI key. Dense retrieval needs the embedding and reranking weights available to the application.
 
-## Install Dependencies
+For original-source H3 and H2b in an approved local environment, use the server switches `ORCCA_DEPLOYMENT_MODE=local_private` and `ORCCA_ALLOW_PRIVATE_UPLOADS=1` with the loopback address above. These switches belong in a private deployment. [Research access setup](docs/H3_CLOUD_RESEARCH_ACCESS.md)
 
-```bash
-pip install -r requirements.txt
+```sh
+python -m pip install pytest
+python -m pytest -q
 ```
 
----
+The regression suite covers workbook parsing, suppressed counts, model calculations, session isolation, and Streamlit navigation. Tests use fixtures and mocked provider calls. For research runs, record the commit, input checksums, model configuration, and the exported report together. [GitHub Actions workflow](.github/workflows/orcca-audit.yml)
 
-# Environment Variables
+## Code map
 
-## Mac / Linux
+| Path | Responsibility |
+| --- | --- |
+| [`app.py`](app.py), [`pages/`](pages/) | ENVIO entry point and Streamlit research pages |
+| [`rag_system.py`](rag_system.py), [`llm_batch_coding.py`](llm_batch_coding.py) | ENVIO retrieval, coding utilities, and batch evaluation |
+| [`query_orchestrator.py`](query_orchestrator.py), [`expression_layer.py`](expression_layer.py), [`background_memory.py`](background_memory.py) | Query routing, audience-specific synthesis, and profile context |
+| [`orcca_audit/`](orcca_audit/) | ORCCA ingestion, statistical analysis, evidence review, and exports |
+| [`evaluation/`](evaluation/), [`tests/`](tests/) | Historical ENVIO evaluation artifacts and software regression fixtures |
 
-```bash
-export OPENAI_API_KEY=your_api_key
+## Author and acknowledgements
 
-export HF_TOKEN=your_huggingface_token
-```
+**Chi (Charlie) Zhang** · M.A. Statistics, Advanced Machine Learning Track, Columbia University.
 
----
-
-## Windows PowerShell
-
-```powershell
-$env:OPENAI_API_KEY="your_api_key"
-
-$env:HF_TOKEN="your_huggingface_token"
-```
-
----
-
-# Run Locally
-
-```bash
-streamlit run app.py
-```
-
----
-
-# Streamlit Cloud Deployment
-
-1. Connect GitHub repository
-2. Add Streamlit Secrets:
-   - OPENAI_API_KEY
-   - HF_TOKEN
-3. Deploy `app.py`
-
----
-
-# Topic Modeling
-
-The framework includes an optional LDA topic modeling pipeline for exploratory thematic analysis.
-
-Representative themes identified include:
-
-| Topic | Representative Terms |
-|---|---|
-| Topic 1 | access, telehealth, help |
-| Topic 2 | staffing, barriers, supports |
-| Topic 3 | grants, reduction, help |
-| Topic 4 | educational, resources |
-| Topic 5 | program, services, access |
-
-These topics aligned closely with the manually defined qualitative coding categories.
-
----
-
-# Current Limitations
-
-Current limitations include:
-
-- relatively small benchmark evaluation size
-- absence of multi-annotator human agreement analysis
-- retrieval sensitivity to transcript quality
-- stochastic LLM behavior
-- latency for large transcript collections
-- Streamlit timeout risk during large runs
-- qualitative ambiguity that remains difficult for both humans and models
-
-The stakeholder-adaptive synthesis layer was evaluated qualitatively rather than through controlled user studies.
-
----
-
-# Future Directions
-
-Potential future work includes:
-
-- larger multi-annotator benchmarks
-- adaptive retrieval routing
-- uncertainty-aware coding
-- hierarchical codebooks
-- selective refinement
-- longitudinal transcript analysis
-- LoRA fine-tuning
-- richer implementation-science datasets
-- formal usability evaluation
-- stakeholder-specific workflow optimization
-
----
-
-# Live Demo
-
-```text
-https://expression-4wfrtnmolvi6ksdsst2h3c.streamlit.app/
-```
-
----
-
-# Author
-
-## Chi (Charlie) Zhang
-
-M.A. Statistics (Advanced Machine Learning Track)  
-Columbia University
-
-Graduate Research Assistant  
-AI for Social Good and Society (AI4SGS)  
-Social Intervention Group (SIG)
-
----
-
-# Acknowledgements
-
-This project was developed within the ENVIO / AI4SGS research environment focused on AI-assisted qualitative analysis, implementation-science workflows, and human-centered retrieval-grounded reasoning systems.
+ENVIO was developed in the Social Intervention Group and AI for Social Good and Society research environment. The ORCCA modules build on the implementation framework of the HEALing Communities Study.
