@@ -64,14 +64,10 @@ def render_search(project):
 
 
 def render():
-    from .workflow_ui import navigation, project_header, render_review, update_input, retained_inputs
+    from .workflow_ui import project_header, render_review, update_input, retained_inputs
     st.title('H3 Study Workspace')
     st.caption('Workflow release: 2026-12-03 · Downloadable H3 pathway, sensitivity and evidence figures')
     st.caption('Prepare the H3 mediation analysis and review its original sources.')
-    navigation()
-    st.sidebar.page_link('pages/01_ORCCA_Research_Audit.py',label='Current data review')
-    st.sidebar.page_link('pages/02_ORCCA_Research_Findings.py',label='Current findings')
-    st.sidebar.page_link('pages/03_ORCCA_Evidence_Completion.py',label='Evidence completion')
     a,b,c=st.columns(3)
     a.markdown('**1 · Coalition process (X)**');a.caption('One defined exposure, source and applicable time')
     b.markdown('**2 · EBP implementation / reach (M)**');b.caption('A validated intermediate measure from the Tracker or reach data')
@@ -159,7 +155,9 @@ def render():
         for tab in tabs[1:]:
             with tab:st.info('Load a Tracker or the synthetic practice project in step 1.')
         return
-    with tabs[1]:render_audit(project)
+    with tabs[1]:
+        render_audit(project)
+        st.page_link('pages/01_ORCCA_Research_Audit.py',label='Open detailed audit with these inputs')
     with tabs[2]:
         render_search(project)
         st.caption(project['data'].get('completion_status','Status completion unavailable.'))

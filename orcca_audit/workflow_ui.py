@@ -39,10 +39,6 @@ def retained_inputs(state):
     return supplied,docs
 
 
-def navigation():
-    st.sidebar.page_link("pages/04_ORCCA_Workflow.py", label="Start / manage project")
-
-
 def project_header(project):
     st.caption(f"Current web project · version {project['revision']} · {project['run_id'][:12]} · "
         + ("Private session" if project['classification'] == 'private_research' else 'Synthetic practice'))
@@ -133,10 +129,6 @@ def render_review(project, show_findings=False):
 def _render_legacy():
     st.title('ORCCA Project Workflow')
     st.caption('One browser session, versioned inputs, linked audit and review. No effect models or external LLM calls.')
-    navigation()
-    st.sidebar.page_link('app.py',label='Document coding → source evidence')
-    for file,label in [('01_ORCCA_Research_Audit.py','Data audit'),('02_ORCCA_Research_Findings.py','Research findings'),('03_ORCCA_Evidence_Completion.py','Evidence completion')]:
-        st.sidebar.page_link('pages/'+file,label=label)
     private = private_uploads_allowed()
     if not private:st.info('Public practice: synthetic inputs only. Real research uploads and external generation remain disabled.')
     else:st.info('Private browser workspace: files remain in this server session, are not committed or sent to an external model. Download your work before closing the session.')
@@ -257,8 +249,9 @@ def _render_legacy():
 
 def render():
     from .research_access import render_access
-    from .workspace_navigation import H3, select_workspace
+    from .workspace_navigation import H3, render_sidebar, select_workspace
 
+    render_sidebar()
     render_access()
     if select_workspace() == H3:
         from .study_ui import render as study_render
