@@ -95,6 +95,14 @@ The regression suite covers workbook parsing, suppressed counts, model calculati
 | [`orcca_audit/`](orcca_audit/) | ORCCA ingestion, statistical analysis, evidence review, and exports |
 | [`evaluation/`](evaluation/), [`tests/`](tests/) | Historical ENVIO evaluation artifacts and software regression fixtures |
 
+## Semester research reports
+
+| Term | Report | Authors |
+| --- | --- | --- |
+| **Fall 2026** | [ORCCA Research Summary](docs/reports/2026-fall-orcca-summary-chi-zhang.pdf) · individual summary, December 15, 2026 | Chi Zhang |
+| **Fall 2026** | [ORCCA Implementation and Overdose Outcomes](docs/reports/2026-fall-orcca-summary-wenze-li-and-chi-zhang.pdf) · joint research summary | Wenze Li and Chi Zhang |
+| **Spring 2026** | [ENVIO LLM Coding Assistant](docs/reports/2026-spring-envio-final-report-chi-zhang.pdf) · mentored research final report, May 2026 | Chi Zhang |
+
 ## Author and acknowledgements
 
 **Chi (Charlie) Zhang** · M.A. Statistics, Advanced Machine Learning Track, Columbia University.
