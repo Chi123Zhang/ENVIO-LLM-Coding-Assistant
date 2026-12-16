@@ -80,24 +80,41 @@ def test_h1d_coverage_distinguishes_missing_month_from_baseline_carry():
     ('pages/05_ORCCA_H1d.py', 'h1d_run', 3),
     ('pages/06_ORCCA_H5.py', 'h5_run', 4),
 ])
-def test_independent_pages_keep_the_private_upload_gate(monkeypatch, page, run_key, count):
+def test_public_pages_run_uploaded_files_in_the_current_session(monkeypatch, page, run_key, count):
     from pathlib import Path
 
     from streamlit.testing.v1 import AppTest
 
     main = Path(__file__).resolve().parents[1] / 'app.py'
-    monkeypatch.setenv('ORCCA_DEPLOYMENT_MODE', 'local_private')
-    monkeypatch.setenv('ORCCA_ALLOW_PRIVATE_UPLOADS', '1')
+    monkeypatch.setenv('ORCCA_DEPLOYMENT_MODE', 'public_demo')
     at = AppTest.from_file(str(main), default_timeout=60).run().switch_page(page).run()
     assert not at.exception
     assert at.button(key=run_key).disabled
     assert len(at.get('file_uploader')) == count
     if run_key == 'h1d_run':
         assert any(element.label == 'H1d meeting PDFs' for element in at.get('file_uploader'))
-    monkeypatch.delenv('ORCCA_ALLOW_PRIVATE_UPLOADS')
+    files = fixture_files()
+    for role, (name, data) in files.items():
+        at.file_uploader(key=f'sequencing_{role}_0').set_value(
+            (name, data, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))
     at.run()
-    assert not at.get('file_uploader')
-    assert not any(button.key == run_key for button in at.button)
+    if run_key == 'h5_run':
+        annual = pd.DataFrame([{'County': f'Demo {i} County, NY', 'County Code': f'99{i:03d}',
+                                'Year Code': year, 'Deaths': 20 + i + year - 2020, 'Population': 50000}
+                               for i in (1, 2) for year in (2020, 2021, 2022)])
+        assert at.button(key=run_key).disabled
+        at.file_uploader(key='sequencing_annual_0').set_value(
+            ('annual.csv', annual.to_csv(index=False).encode(), 'text/csv')).run()
+    assert not at.button(key=run_key).disabled
+    at.button(key=run_key).click().run()
+    assert not at.exception and not at.error
+    assert any(button.label.startswith('Download H') and button.label.endswith('source report')
+               for button in at.get('download_button'))
+
+    other_session = AppTest.from_file(str(main), default_timeout=60).run().switch_page(page).run()
+    assert other_session.button(key=run_key).disabled
+    assert 'sequencing_uploads' not in other_session.session_state
+    assert not other_session.get('download_button')
 
 
 def test_workspace_options_and_independent_results(monkeypatch):
