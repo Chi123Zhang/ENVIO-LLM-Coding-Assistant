@@ -30,14 +30,12 @@ except Exception:
     generate_role_adaptive_thematic_summary = None
 
 
-st.set_page_config(page_title="ORCCA Research Assistant", layout="wide")
-st.title("ORCCA Research Assistant")
-st.caption("Data review and source-linked evidence for ORCCA research. Start with the H3 study workflow.")
-st.page_link("pages/04_ORCCA_Workflow.py", label="Open H3 study workflow")
-st.subheader("Document Coding (optional)")
+st.set_page_config(page_title="ENVIO LLM Coding Assistant", layout="wide")
+st.title("ENVIO LLM Coding Assistant")
+st.caption("Document-grounded LLM coding, topic modeling, and LLM-human coding comparison for ENVIO transcripts")
 from orcca_audit.workspace_navigation import render_sidebar
 render_sidebar()
-st.sidebar.caption("Document coding: authorized materials only. Do not upload ORCCA research files to this public page.")
+st.sidebar.caption("ENVIO workspace: authorized interview materials only. Do not upload ORCCA research files to this public page.")
 
 
 CODEBOOK = [

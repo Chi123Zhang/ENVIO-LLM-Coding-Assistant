@@ -16,7 +16,7 @@ OPTIONS = (H3, LEGACY, H1D, H5, H2B)
 
 def render_sidebar():
     for path, label in (
-        ('app.py', 'Document Coding'),
+        ('app.py', 'ENVIO'),
         (MAIN, 'ORCCA Workflow'),
         (PAGES[H1D], 'ORCCA H1d'),
         (PAGES[H5], 'ORCCA H5'),

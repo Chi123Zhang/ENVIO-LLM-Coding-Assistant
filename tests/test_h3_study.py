@@ -74,7 +74,7 @@ def test_default_h3_ui_navigation_reset_and_legacy_isolation(monkeypatch):
     assert at.radio(key='workflow_workspace_widget').value=='H3 study preparation' and not at.exception
     assert not at.get('file_uploader')
     assert [link.proto.label for link in at.sidebar.get('page_link')] == [
-        'Document Coding', 'ORCCA Workflow', 'ORCCA H1d', 'ORCCA H5', 'ORCCA H2b',
+        'ENVIO', 'ORCCA Workflow', 'ORCCA H1d', 'ORCCA H5', 'ORCCA H2b',
     ]
     at.button(key='study_sample_build').click().run();assert not at.exception
     assert {'Open detailed audit with these inputs', 'Review source-backed completion candidates',
