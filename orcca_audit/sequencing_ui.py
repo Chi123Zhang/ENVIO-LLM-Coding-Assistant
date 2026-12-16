@@ -1,4 +1,4 @@
-"""Private source reconstruction for OEND sequencing."""
+"""Session-based source reconstruction for OEND sequencing."""
 
 from hashlib import sha256
 import json
@@ -215,16 +215,14 @@ def _render_runtime(rows):
                'The repeat is measured with the same query, scope, methods, and source versions in this session.')
 
 
-def render(private, *, hypothesis):
+def render(*, hypothesis):
     deployment = hypothesis == 'h1d'
     label = 'H1d' if deployment else 'H5'
     st.title('H1d Strategy Deployment' if deployment else 'H5 Mortality Outcomes')
     st.write('Compare early OEND rollout and time to peak deployment across counties.' if deployment
              else 'Compare changes in county death rates before and after approval by early-start group.')
-    if not private:
-        st.info('Original-data analysis is available in the private research workspace.')
-        return
-    st.caption('Tracker and dictionary uploads can be reused between H1d and H5 in this browser session.')
+    st.caption('Upload files you are authorized to use on this hosted app. Tracker and dictionary uploads can be '
+               'reused between H1d and H5 in this browser session.')
 
     state_key = f'sequencing_{hypothesis}_result'
     stored = st.session_state.get(state_key)

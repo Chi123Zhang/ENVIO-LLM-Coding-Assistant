@@ -73,7 +73,7 @@ def cloud_research_allowed():
     return authorized_claims(settings, dict(user), user.is_logged_in)
 
 
-def render_access():
+def render_access(*, sequencing=False):
     import streamlit as st
     if platform_private_allowed():
         with st.sidebar.expander('Real research access', expanded=True):
@@ -85,13 +85,19 @@ def render_access():
     settings = cloud_settings()
     with st.sidebar.expander('Real research access'):
         if settings.get('enabled') is not True:
-            st.caption('Research uploads are closed. An operator must configure '
-                       'authenticated research access before real files can be used here.')
+            if sequencing:
+                st.caption('H1d and H5 accept authorized uploads in this session. Restricted workflows '
+                           'such as H3 require separate research access.')
+            else:
+                st.caption('Research uploads are closed. An operator must configure '
+                           'authenticated research access before real files can be used here.')
             return
         if not hasattr(st, 'login'):
             st.error('Research login requires a Streamlit version with native OIDC support.')
             return
-        st.caption('Only approved, signed-in researchers can upload study files. '
+        st.caption('Sign in to access restricted research workflows. H1d and H5 accept authorized uploads '
+                   'in the current browser session.' if sequencing else
+                   'Only approved, signed-in researchers can upload study files. '
                    'The public demonstration remains synthetic. Research text is not sent to an external LLM.')
         if cloud_research_allowed():
             st.success('Research access active for this signed-in session.')
